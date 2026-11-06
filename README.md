@@ -2,6 +2,8 @@
 
 Gateway WhatsApp ringan untuk Termux tanpa root, Chromium, Docker, atau proot. Gateway memakai protokol multi-device melalui `whatsmeow` dan menyimpan sesi secara lokal di SQLite.
 
+Command utama adalah `yogiwa`. Alias lama `wagw` tetap tersedia untuk kompatibilitas.
+
 > Proyek ini tidak berafiliasi dengan WhatsApp atau Meta. Gunakan nomor testing lebih dahulu; integrasi tidak resmi selalu memiliki risiko perubahan protokol atau pembatasan akun.
 
 ## Install dari ZIP di Android
@@ -49,9 +51,9 @@ Session WhatsApp dan token tidak hilang karena tersimpan terpisah di `~/.wagw`.
 ## Pair dan kirim pesan
 
 ```bash
-wagw pair 628123456789
-wagw status
-wagw send 628123456789 "Halo dari Termux"
+yogiwa pair 628123456789
+yogiwa status
+yogiwa send 628123456789 "Halo dari Termux"
 ```
 
 Masukkan pairing code melalui WhatsApp → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.
@@ -61,7 +63,7 @@ Masukkan pairing code melalui WhatsApp → Perangkat tertaut → Tautkan perangk
 API hanya listen di `127.0.0.1:21465`. Token tersimpan dengan permission privat di `~/.wagw/token`.
 
 ```bash
-TOKEN="$(wagw token)"
+TOKEN="$(yogiwa token)"
 curl -X POST http://127.0.0.1:21465/api/send \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
@@ -73,13 +75,13 @@ Endpoint: `GET /health`, `GET /api/status`, `POST /api/pair`, `POST /api/send`, 
 ## Operasional
 
 ```bash
-wagw start
-wagw stop
-wagw restart
-wagw status
-wagw logs
-wagw token
-wagw logout
+yogiwa start
+yogiwa stop
+yogiwa restart
+yogiwa status
+yogiwa logs
+yogiwa token
+yogiwa logout
 ```
 
 ## Auto-reply
@@ -106,7 +108,7 @@ Konfigurasi lokal tersimpan di `~/.wagw/config.env` dan tidak tertimpa saat upda
 
 ```bash
 nano ~/.wagw/config.env
-wagw restart
+yogiwa restart
 ```
 
 Nilai default:
@@ -124,19 +126,19 @@ export WAGW_STATUS_GROUP_JID=""
 Auto-status sengaja nonaktif sampai JID grup sumber dikunci. Ketika gateway menerima gambar baru dari grup, log mencatat `group=<JID>`, message ID, dan sender tanpa mengunduh atau mem-post gambar:
 
 ```bash
-wagw logs | grep "group image observed"
+yogiwa logs | grep "group image observed"
 ```
 
 Tidak perlu menunggu gambar baru untuk mencari JID. Daftar grup dan JID bisa diminta langsung:
 
 ```bash
-wagw groups
+yogiwa groups
 ```
 
 Untuk akun dengan sangat banyak grup, query seluruh grup dapat timeout. Gunakan invite link grup agar hanya satu grup yang diperiksa:
 
 ```bash
-wagw group-link "https://chat.whatsapp.com/KODE_INVITE"
+yogiwa group-link "https://chat.whatsapp.com/KODE_INVITE"
 ```
 
 Command mengembalikan nama dan JID grup tanpa membuat akun bergabung ulang. Jika invite link tidak tersedia, JID tetap bisa ditangkap dari log saat pesan berikutnya masuk ke grup.

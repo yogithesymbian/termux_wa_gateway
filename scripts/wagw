@@ -30,7 +30,7 @@ wait_for_health() {
     fi
     sleep 0.5
   done
-  echo "Gateway tidak kembali sehat setelah restart. Cek: wagw logs" >&2
+  echo "Gateway tidak kembali sehat setelah restart. Cek: yogiwa logs" >&2
   return 1
 }
 
@@ -52,7 +52,7 @@ case "$cmd" in
   status) api GET /api/status ;;
   health) curl -fsS "$API_URL/health"; printf '\n' ;;
   pair)
-    [[ $# -eq 2 ]] || { echo "Pakai: wagw pair 628123456789" >&2; exit 2; }
+    [[ $# -eq 2 ]] || { echo "Pakai: yogiwa pair 628123456789" >&2; exit 2; }
     current_status="$(curl -fsS "$API_URL/api/status" -H "Authorization: Bearer $(token)" | jq -r '.status // empty')"
     if [[ "$current_status" == "unpaired" ]]; then
       echo "Memperbarui sesi pairing..."
@@ -62,7 +62,7 @@ case "$cmd" in
     api POST /api/pair "$(jq -nc --arg phone "$2" '{phone:$phone}')"
     ;;
   send)
-    [[ $# -ge 3 ]] || { echo 'Pakai: wagw send 628123456789 "Halo"' >&2; exit 2; }
+    [[ $# -ge 3 ]] || { echo 'Pakai: yogiwa send 628123456789 "Halo"' >&2; exit 2; }
     phone="$2"; shift 2
     api POST /api/send "$(jq -nc --arg phone "$phone" --arg message "$*" '{phone:$phone,message:$message}')"
     ;;
@@ -74,14 +74,14 @@ case "$cmd" in
     jq -r '.groups[] | "\(.name)\n  \(.jid)"' <<<"$groups_json"
     ;;
   group-link)
-    [[ $# -eq 2 ]] || { echo 'Pakai: wagw group-link "https://chat.whatsapp.com/..."' >&2; exit 2; }
+    [[ $# -eq 2 ]] || { echo 'Pakai: yogiwa group-link "https://chat.whatsapp.com/..."' >&2; exit 2; }
     api POST /api/group-link "$(jq -nc --arg link "$2" '{link:$link}')" | jq .
     ;;
   logout) api POST /api/logout '{}' ;;
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
   help|-h|--help)
-    echo "wagw start|stop|restart|status|health|pair|send|groups|group-link|logout|token|logs"
+    echo "yogiwa start|stop|restart|status|health|pair|send|groups|group-link|logout|token|logs"
     ;;
   *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
 esac

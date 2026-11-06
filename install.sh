@@ -34,7 +34,8 @@ else
   pkg install -y golang
   (cd "$PROJECT_DIR" && CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$WAGW_HOME/bin/wagwd" ./cmd/wagwd)
 fi
-install -m 0755 "$PROJECT_DIR/scripts/wagw" "$BIN_DIR/wagw"
+install -m 0755 "$PROJECT_DIR/scripts/wagw" "$BIN_DIR/yogiwa"
+ln -sfn "$BIN_DIR/yogiwa" "$BIN_DIR/wagw"
 
 if [[ ! -s "$WAGW_HOME/token" ]]; then
   umask 077
@@ -74,5 +75,5 @@ fi
 
 echo
 echo "Instalasi selesai. Jalankan:"
-echo "  wagw status"
-echo "  wagw pair 628123456789"
+echo "  yogiwa status"
+echo "  yogiwa pair 628123456789"
