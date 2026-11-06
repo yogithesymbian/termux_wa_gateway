@@ -13,10 +13,11 @@ BIN_DIR="$HOME/.local/bin"
 SERVICE_DIR="$PREFIX/var/service/wagw"
 
 echo "[1/5] Memasang dependency Termux..."
-pkg install -y golang git openssh curl jq termux-api termux-services
+pkg install -y golang curl jq termux-api termux-services
 
 if [[ ! -f "$PROJECT_DIR/cmd/wagwd/main.go" ]]; then
   echo "Mengambil source gateway..."
+  pkg install -y git openssh
   TEMP_SOURCE="$(mktemp -d)"
   trap 'rm -rf -- "$TEMP_SOURCE"' EXIT
   git clone --depth 1 "$REPO_URL" "$TEMP_SOURCE/source"

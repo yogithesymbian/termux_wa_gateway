@@ -4,53 +4,47 @@ Gateway WhatsApp ringan untuk Termux tanpa root, Chromium, Docker, atau proot. G
 
 > Proyek ini tidak berafiliasi dengan WhatsApp atau Meta. Gunakan nomor testing lebih dahulu; integrasi tidak resmi selalu memiliki risiko perubahan protokol atau pembatasan akun.
 
-## Install di Termux
+## Install dari ZIP di Android
 
-Repository ini private, jadi Termux harus diberi akses SSH read-only satu kali. Install Termux dan Termux:Boot dari sumber yang sama, buka Termux:Boot satu kali, lalu jalankan:
+### 1. Siapkan aplikasi
+
+Install **Termux** dan **Termux:Boot** dari sumber yang sama, misalnya F-Droid. Buka Termux:Boot satu kali agar Android mengizinkannya berjalan setelah reboot.
+
+Pindahkan `termux-wa-gateway.zip` ke folder **Download** HP, lalu jalankan di Termux:
 
 ```bash
 pkg update -y
-pkg install -y git openssh
-mkdir -p ~/.ssh
-chmod 700 ~/.ssh
-test -f ~/.ssh/id_ed25519 || ssh-keygen -t ed25519 -C termux-wa-gateway -f ~/.ssh/id_ed25519 -N ''
-cat ~/.ssh/id_ed25519.pub
+pkg install -y unzip
+termux-setup-storage
 ```
 
-Salin output public key tersebut ke GitHub:
-
-1. Buka repository `termux_wa_gateway` → **Settings** → **Deploy keys**.
-2. Pilih **Add deploy key**, beri nama misalnya `Android Termux`.
-3. Tempel public key dan biarkan **Allow write access** tidak dicentang.
-
-Setelah deploy key tersimpan, kembali ke Termux dan install:
+Izinkan akses file ketika Android menampilkan dialog. Setelah itu extract dan install:
 
 ```bash
-ssh -T git@github.com
-git clone git@github.com:yogithesymbian/termux_wa_gateway.git
-cd termux_wa_gateway
+cd ~
+unzip -o ~/storage/downloads/termux-wa-gateway.zip
+cd ~/termux-wa-gateway
 bash install.sh
 ```
 
-Pesan `GitHub does not provide shell access` dari pengujian SSH adalah normal. Installer akan build binary Android di HP, membuat token privat, memasang background service, dan menyiapkan auto-start.
+Installer otomatis memasang dependency, build binary Android, membuat token privat, memasang background service, dan menyiapkan auto-start.
 
-### Install dari source lokal
+### 2. Atur background Android
 
-Salin repository ke Termux lalu jalankan:
+Masuk ke pengaturan aplikasi Android dan ubah baterai **Termux** serta **Termux:Boot** menjadi **Unrestricted/No restrictions**. Aktifkan Auto Start jika tersedia pada merek HP yang digunakan.
+
+### 3. Update dari ZIP baru
+
+Pindahkan ZIP versi baru ke Download, lalu jalankan kembali:
 
 ```bash
-git clone git@github.com:yogithesymbian/termux_wa_gateway.git
-cd termux_wa_gateway
+cd ~
+unzip -o ~/storage/downloads/termux-wa-gateway.zip
+cd ~/termux-wa-gateway
 bash install.sh
 ```
 
-Untuk mengambil update berikutnya:
-
-```bash
-cd ~/termux_wa_gateway
-git pull --ff-only
-bash install.sh
-```
+Session WhatsApp dan token tidak hilang karena tersimpan terpisah di `~/.wagw`.
 
 ## Pair dan kirim pesan
 
@@ -76,9 +70,17 @@ curl -X POST http://127.0.0.1:21465/api/send \
 
 Endpoint: `GET /health`, `GET /api/status`, `POST /api/pair`, `POST /api/send`, dan `POST /api/logout`.
 
-## Background Android
+## Operasional
 
-Install Termux dan Termux:Boot dari sumber yang sama. Buka Termux:Boot sekali dan set baterai Termux menjadi **Unrestricted**. Installer memasang service runit dan script boot secara otomatis.
+```bash
+wagw start
+wagw stop
+wagw restart
+wagw status
+wagw logs
+wagw token
+wagw logout
+```
 
 ## Development
 
