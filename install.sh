@@ -6,14 +6,14 @@ if [[ "${PREFIX:-}" != /data/data/com.termux/files/usr ]]; then
   exit 1
 fi
 
-REPO_URL="${WAGW_REPO_URL:-https://github.com/yogithesymbian/termux_wa_gateway.git}"
+REPO_URL="${WAGW_REPO_URL:-git@github.com:yogithesymbian/termux_wa_gateway.git}"
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$PWD/install.sh}")" && pwd)"
 WAGW_HOME="${WAGW_HOME:-$HOME/.wagw}"
 BIN_DIR="$HOME/.local/bin"
 SERVICE_DIR="$PREFIX/var/service/wagw"
 
 echo "[1/5] Memasang dependency Termux..."
-pkg install -y golang git curl jq termux-api termux-services
+pkg install -y golang git openssh curl jq termux-api termux-services
 
 if [[ ! -f "$PROJECT_DIR/cmd/wagwd/main.go" ]]; then
   echo "Mengambil source gateway..."
@@ -47,7 +47,11 @@ chmod 0755 "$HOME/.termux/boot/start-wagw"
 echo "[5/5] Menjalankan gateway..."
 source "$PREFIX/etc/profile.d/start-services.sh"
 sv-enable wagw >/dev/null 2>&1 || true
-sv up wagw
+if sv status wagw 2>/dev/null | grep -q '^run:'; then
+  sv restart wagw
+else
+  sv up wagw
+fi
 
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
