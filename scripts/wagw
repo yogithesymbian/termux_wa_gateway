@@ -16,8 +16,10 @@ api() {
   if [[ -n "$body" ]]; then
     args+=(-H "Content-Type: application/json" -d "$body")
   fi
-  curl "${args[@]}"
+  local curl_status=0
+  curl "${args[@]}" || curl_status=$?
   printf '\n'
+  return "$curl_status"
 }
 
 wait_for_health() {
@@ -64,7 +66,13 @@ case "$cmd" in
     phone="$2"; shift 2
     api POST /api/send "$(jq -nc --arg phone "$phone" --arg message "$*" '{phone:$phone,message:$message}')"
     ;;
-  groups) api GET /api/groups | jq -r '.groups[] | "\(.name)\n  \(.jid)"' ;;
+  groups)
+    groups_json="$(api GET /api/groups)" || {
+      printf '%s' "$groups_json" >&2
+      exit 1
+    }
+    jq -r '.groups[] | "\(.name)\n  \(.jid)"' <<<"$groups_json"
+    ;;
   logout) api POST /api/logout '{}' ;;
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;

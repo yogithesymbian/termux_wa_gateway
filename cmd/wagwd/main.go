@@ -257,6 +257,7 @@ func (g *gateway) groups(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	groups, err := g.client.GetJoinedGroups(ctx)
 	if err != nil {
+		log.Printf("list joined groups failed: %v", err)
 		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
 		return
 	}
