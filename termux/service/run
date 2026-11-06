@@ -1,0 +1,6 @@
+#!/data/data/com.termux/files/usr/bin/sh
+exec 2>&1
+export HOME="@HOME@"
+export WAGW_DATA_DIR="@HOME@/.wagw"
+export WAGW_TOKEN="$(tr -d '\r\n' < '@HOME@/.wagw/token')"
+exec "@HOME@/.wagw/bin/wagwd"

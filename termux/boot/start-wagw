@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/sh
+termux-wake-lock 2>/dev/null || true
+. "@PREFIX@/etc/profile.d/start-services.sh"
+sv up wagw

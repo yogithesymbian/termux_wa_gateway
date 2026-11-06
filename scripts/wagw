@@ -1,0 +1,56 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+
+WAGW_HOME="${WAGW_HOME:-$HOME/.wagw}"
+API_URL="${WAGW_API_URL:-http://127.0.0.1:21465}"
+TOKEN_FILE="$WAGW_HOME/token"
+
+token() {
+  [[ -f "$TOKEN_FILE" ]] || { echo "Token belum ada. Jalankan installer." >&2; exit 1; }
+  tr -d '\r\n' < "$TOKEN_FILE"
+}
+
+api() {
+  local method="$1" path="$2" body="${3:-}"
+  local args=(-fsS -X "$method" "$API_URL$path" -H "Authorization: Bearer $(token)")
+  if [[ -n "$body" ]]; then
+    args+=(-H "Content-Type: application/json" -d "$body")
+  fi
+  curl "${args[@]}"
+  printf '\n'
+}
+
+service_cmd() {
+  local action="$1"
+  if command -v sv >/dev/null 2>&1 && [[ -d "$PREFIX/var/service/wagw" ]]; then
+    sv "$action" wagw
+  else
+    echo "Service Termux belum aktif. Jalankan: source $PREFIX/etc/profile.d/start-services.sh" >&2
+    exit 1
+  fi
+}
+
+cmd="${1:-help}"
+case "$cmd" in
+  start) service_cmd up ;;
+  stop) service_cmd down ;;
+  restart) service_cmd restart ;;
+  status) api GET /api/status ;;
+  health) curl -fsS "$API_URL/health"; printf '\n' ;;
+  pair)
+    [[ $# -eq 2 ]] || { echo "Pakai: wagw pair 628123456789" >&2; exit 2; }
+    api POST /api/pair "$(jq -nc --arg phone "$2" '{phone:$phone}')"
+    ;;
+  send)
+    [[ $# -ge 3 ]] || { echo 'Pakai: wagw send 628123456789 "Halo"' >&2; exit 2; }
+    phone="$2"; shift 2
+    api POST /api/send "$(jq -nc --arg phone "$phone" --arg message "$*" '{phone:$phone,message:$message}')"
+    ;;
+  logout) api POST /api/logout '{}' ;;
+  token) token; printf '\n' ;;
+  logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
+  help|-h|--help)
+    echo "wagw start|stop|restart|status|health|pair|send|logout|token|logs"
+    ;;
+  *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
+esac

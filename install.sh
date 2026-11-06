@@ -1,0 +1,51 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+
+if [[ "${PREFIX:-}" != /data/data/com.termux/files/usr ]]; then
+  echo "Installer ini harus dijalankan di Termux." >&2
+  exit 1
+fi
+
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+WAGW_HOME="${WAGW_HOME:-$HOME/.wagw}"
+BIN_DIR="$HOME/.local/bin"
+SERVICE_DIR="$PREFIX/var/service/wagw"
+
+echo "[1/5] Memasang dependency Termux..."
+pkg install -y golang git curl jq termux-api termux-services
+
+echo "[2/5] Build gateway..."
+mkdir -p "$WAGW_HOME/bin" "$WAGW_HOME/log" "$BIN_DIR"
+(cd "$PROJECT_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$WAGW_HOME/bin/wagwd" ./cmd/wagwd)
+install -m 0755 "$PROJECT_DIR/scripts/wagw" "$BIN_DIR/wagw"
+
+if [[ ! -s "$WAGW_HOME/token" ]]; then
+  umask 077
+  head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$WAGW_HOME/token"
+fi
+
+echo "[3/5] Memasang background service..."
+mkdir -p "$SERVICE_DIR/log"
+sed -e "s|@HOME@|$HOME|g" -e "s|@PREFIX@|$PREFIX|g" "$PROJECT_DIR/termux/service/run" > "$SERVICE_DIR/run"
+sed -e "s|@HOME@|$HOME|g" -e "s|@PREFIX@|$PREFIX|g" "$PROJECT_DIR/termux/service/log-run" > "$SERVICE_DIR/log/run"
+chmod 0755 "$SERVICE_DIR/run" "$SERVICE_DIR/log/run"
+
+echo "[4/5] Memasang auto-start saat boot..."
+mkdir -p "$HOME/.termux/boot"
+sed -e "s|@PREFIX@|$PREFIX|g" "$PROJECT_DIR/termux/boot/start-wagw" > "$HOME/.termux/boot/start-wagw"
+chmod 0755 "$HOME/.termux/boot/start-wagw"
+
+echo "[5/5] Menjalankan gateway..."
+source "$PREFIX/etc/profile.d/start-services.sh"
+sv-enable wagw >/dev/null 2>&1 || true
+sv up wagw
+
+case ":$PATH:" in
+  *":$BIN_DIR:"*) ;;
+  *) echo "export PATH=\"\$HOME/.local/bin:\$PATH\"" >> "$HOME/.bashrc" ;;
+esac
+
+echo
+echo "Instalasi selesai. Buka ulang Termux, lalu:"
+echo "  wagw status"
+echo "  wagw pair 628123456789"

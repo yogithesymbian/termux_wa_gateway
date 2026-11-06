@@ -1,0 +1,269 @@
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
+)
+
+var nonDigits = regexp.MustCompile(`\D`)
+
+type gateway struct {
+	client *whatsmeow.Client
+	token  string
+	ready  chan struct{}
+	paired atomic.Bool
+	online atomic.Bool
+}
+
+type response struct {
+	OK      bool   `json:"ok"`
+	Status  string `json:"status,omitempty"`
+	Message string `json:"message,omitempty"`
+	Code    string `json:"code,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+func main() {
+	dataDir := getenv("WAGW_DATA_DIR", filepath.Join(userHome(), ".wagw"))
+	listenAddr := getenv("WAGW_LISTEN", "127.0.0.1:21465")
+	token := strings.TrimSpace(os.Getenv("WAGW_TOKEN"))
+	if token == "" {
+		log.Fatal("WAGW_TOKEN is required")
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		log.Fatal(err)
+	}
+
+	ctx := context.Background()
+	dsn := "file:" + filepath.Join(dataDir, "session.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	container, err := sqlstore.New(ctx, "sqlite", dsn, nil)
+	if err != nil {
+		log.Fatalf("open session database: %v", err)
+	}
+	defer container.Close()
+	device, err := container.GetFirstDevice(ctx)
+	if err != nil {
+		log.Fatalf("load session: %v", err)
+	}
+
+	g := &gateway{client: whatsmeow.NewClient(device, nil), token: token, ready: make(chan struct{})}
+	g.paired.Store(device.ID != nil)
+	g.client.AddEventHandler(g.handleEvent)
+
+	if device.ID == nil {
+		qr, err := g.client.GetQRChannel(ctx)
+		if err != nil {
+			log.Fatalf("prepare pairing: %v", err)
+		}
+		go func() {
+			first := true
+			for item := range qr {
+				if first {
+					close(g.ready)
+					first = false
+				}
+				if item.Event != "code" {
+					log.Printf("pairing event: %s", item.Event)
+				}
+			}
+		}()
+	} else {
+		close(g.ready)
+	}
+	if err = g.client.Connect(); err != nil {
+		log.Fatalf("connect WhatsApp: %v", err)
+	}
+	defer g.client.Disconnect()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", g.health)
+	mux.HandleFunc("GET /api/status", g.auth(g.status))
+	mux.HandleFunc("POST /api/pair", g.auth(g.pair))
+	mux.HandleFunc("POST /api/send", g.auth(g.send))
+	mux.HandleFunc("POST /api/logout", g.auth(g.logout))
+	server := &http.Server{Addr: listenAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+
+	go func() {
+		log.Printf("WA Gateway listening on http://%s", listenAddr)
+		if serveErr := server.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			log.Fatalf("HTTP server: %v", serveErr)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = server.Shutdown(shutdownCtx)
+}
+
+func (g *gateway) handleEvent(evt any) {
+	switch evt.(type) {
+	case *events.Connected:
+		g.online.Store(true)
+		if g.client.Store.ID != nil {
+			g.paired.Store(true)
+		}
+	case *events.PairSuccess:
+		g.paired.Store(true)
+	case *events.Disconnected:
+		g.online.Store(false)
+	case *events.LoggedOut:
+		g.online.Store(false)
+		g.paired.Store(false)
+	}
+}
+
+func (g *gateway) auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if len(provided) != len(g.token) || subtle.ConstantTimeCompare([]byte(provided), []byte(g.token)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, response{OK: false, Error: "unauthorized"})
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (g *gateway) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, response{OK: true, Status: "running"})
+}
+
+func (g *gateway) status(w http.ResponseWriter, _ *http.Request) {
+	status := "unpaired"
+	if g.paired.Load() {
+		status = "disconnected"
+	}
+	if g.online.Load() && g.paired.Load() {
+		status = "connected"
+	}
+	writeJSON(w, http.StatusOK, response{OK: true, Status: status})
+}
+
+func (g *gateway) pair(w http.ResponseWriter, r *http.Request) {
+	if g.client.Store.ID != nil {
+		writeJSON(w, http.StatusConflict, response{OK: false, Error: "already paired; logout first"})
+		return
+	}
+	var req struct {
+		Phone string `json:"phone"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: err.Error()})
+		return
+	}
+	phone := nonDigits.ReplaceAllString(req.Phone, "")
+	if len(phone) < 7 || strings.HasPrefix(phone, "0") {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "use international format, e.g. 628123456789"})
+		return
+	}
+	select {
+	case <-g.ready:
+	case <-time.After(10 * time.Second):
+		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "pairing connection is not ready; retry"})
+		return
+	case <-r.Context().Done():
+		return
+	}
+	code, err := g.client.PairPhone(r.Context(), phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, response{OK: true, Code: code, Message: "enter this code in WhatsApp Linked devices"})
+}
+
+func (g *gateway) send(w http.ResponseWriter, r *http.Request) {
+	if !g.online.Load() || g.client.Store.ID == nil {
+		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "WhatsApp is not connected"})
+		return
+	}
+	var req struct {
+		Phone   string `json:"phone"`
+		Message string `json:"message"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: err.Error()})
+		return
+	}
+	phone := nonDigits.ReplaceAllString(req.Phone, "")
+	if len(phone) < 7 || strings.TrimSpace(req.Message) == "" {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "phone and message are required"})
+		return
+	}
+	resp, err := g.client.SendMessage(r.Context(), types.NewJID(phone, types.DefaultUserServer), &waE2E.Message{Conversation: proto.String(req.Message)})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, response{OK: true, Status: "sent", ID: resp.ID})
+}
+
+func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
+	if g.client.Store.ID == nil {
+		writeJSON(w, http.StatusOK, response{OK: true, Status: "already logged out"})
+		return
+	}
+	if err := g.client.Logout(r.Context()); err != nil {
+		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
+		return
+	}
+	g.paired.Store(false)
+	g.online.Store(false)
+	writeJSON(w, http.StatusOK, response{OK: true, Status: "logged out", Message: "restart service before pairing again"})
+}
+
+func decodeJSON(r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("invalid JSON: %w", err)
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, code int, body response) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func getenv(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func userHome() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	return home
+}
