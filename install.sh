@@ -47,7 +47,15 @@ chmod 0755 "$HOME/.termux/boot/start-wagw"
 
 echo "[5/5] Menjalankan gateway..."
 source "$PREFIX/etc/profile.d/start-services.sh"
-sv-enable wagw >/dev/null 2>&1 || true
+for _ in $(seq 1 30); do
+  [[ -e "$SERVICE_DIR/supervise/ok" ]] && break
+  sleep 0.5
+done
+if [[ ! -e "$SERVICE_DIR/supervise/ok" ]]; then
+  echo "Service supervisor belum siap. Tutup dan buka kembali Termux, lalu jalankan: sv-enable wagw" >&2
+  exit 1
+fi
+sv-enable wagw >/dev/null
 if sv status wagw 2>/dev/null | grep -q '^run:'; then
   sv restart wagw
 else
