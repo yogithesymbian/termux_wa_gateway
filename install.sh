@@ -26,7 +26,7 @@ fi
 
 echo "[2/5] Build gateway..."
 mkdir -p "$WAGW_HOME/bin" "$WAGW_HOME/log" "$BIN_DIR"
-(cd "$PROJECT_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$WAGW_HOME/bin/wagwd" ./cmd/wagwd)
+(cd "$PROJECT_DIR" && CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$WAGW_HOME/bin/wagwd" ./cmd/wagwd)
 install -m 0755 "$PROJECT_DIR/scripts/wagw" "$BIN_DIR/wagw"
 
 if [[ ! -s "$WAGW_HOME/token" ]]; then
