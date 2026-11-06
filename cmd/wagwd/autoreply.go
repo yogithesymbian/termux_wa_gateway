@@ -103,19 +103,19 @@ func autoReplyFor(message string) (string, bool) {
 	case strings.HasPrefix(text, "nama saya "):
 		name := strings.TrimSpace(raw[len("nama saya "):])
 		if name != "" {
-			return "Halo, " + name + " 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway_", true
+			return "Halo, " + name + " 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
 		}
 	case hasAnyWord(words, "urgent", "darurat", "mendesak", "penting"):
-		return "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n_Auto-reply dari YogiWaGateway_", true
+		return "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
 	case strings.Contains(text, "terima kasih") || hasAnyWord(words, "makasih", "thanks", "thx"):
-		return "Sama-sama 🙌 Pesanmu sudah masuk. Nanti aku cek lagi ya.\n\n_Auto-reply dari YogiWaGateway_", true
+		return "Sama-sama 🙌 Pesanmu sudah masuk. Nanti aku cek lagi ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
 	case hasAnyWord(words, "halo", "hai", "hi", "hello", "assalamualaikum"):
-		return "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway_", true
+		return "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
 	case hasAnyWord(words, "apa", "apakah", "kapan", "dimana", "bagaimana", "kenapa", "bisa", "boleh"):
-		return "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n_Auto-reply dari YogiWaGateway_", true
+		return "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
 	}
 
-	return "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway_", true
+	return "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
 }
 
 func normalizeText(input string) string {
