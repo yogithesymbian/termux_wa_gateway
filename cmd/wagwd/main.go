@@ -191,6 +191,7 @@ func (g *gateway) pair(w http.ResponseWriter, r *http.Request) {
 	}
 	code, err := g.client.PairPhone(r.Context(), phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 	if err != nil {
+		log.Printf("pair phone failed: %v", err)
 		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
 		return
 	}

@@ -12,12 +12,24 @@ token() {
 
 api() {
   local method="$1" path="$2" body="${3:-}"
-  local args=(-fsS -X "$method" "$API_URL$path" -H "Authorization: Bearer $(token)")
+  local args=(-sS --fail-with-body -X "$method" "$API_URL$path" -H "Authorization: Bearer $(token)")
   if [[ -n "$body" ]]; then
     args+=(-H "Content-Type: application/json" -d "$body")
   fi
   curl "${args[@]}"
   printf '\n'
+}
+
+wait_for_health() {
+  local attempt
+  for attempt in {1..30}; do
+    if curl -fsS "$API_URL/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "Gateway tidak kembali sehat setelah restart. Cek: wagw logs" >&2
+  return 1
 }
 
 service_cmd() {
@@ -39,6 +51,12 @@ case "$cmd" in
   health) curl -fsS "$API_URL/health"; printf '\n' ;;
   pair)
     [[ $# -eq 2 ]] || { echo "Pakai: wagw pair 628123456789" >&2; exit 2; }
+    current_status="$(curl -fsS "$API_URL/api/status" -H "Authorization: Bearer $(token)" | jq -r '.status // empty')"
+    if [[ "$current_status" == "unpaired" ]]; then
+      echo "Memperbarui sesi pairing..."
+      service_cmd restart >/dev/null
+      wait_for_health
+    fi
     api POST /api/pair "$(jq -nc --arg phone "$2" '{phone:$phone}')"
     ;;
   send)
