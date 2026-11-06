@@ -73,11 +73,15 @@ case "$cmd" in
     }
     jq -r '.groups[] | "\(.name)\n  \(.jid)"' <<<"$groups_json"
     ;;
+  group-link)
+    [[ $# -eq 2 ]] || { echo 'Pakai: wagw group-link "https://chat.whatsapp.com/..."' >&2; exit 2; }
+    api POST /api/group-link "$(jq -nc --arg link "$2" '{link:$link}')" | jq .
+    ;;
   logout) api POST /api/logout '{}' ;;
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
   help|-h|--help)
-    echo "wagw start|stop|restart|status|health|pair|send|groups|logout|token|logs"
+    echo "wagw start|stop|restart|status|health|pair|send|groups|group-link|logout|token|logs"
     ;;
   *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
 esac

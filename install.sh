@@ -13,7 +13,7 @@ BIN_DIR="$PREFIX/bin"
 SERVICE_DIR="$PREFIX/var/service/wagw"
 
 echo "[1/5] Memasang dependency Termux..."
-pkg install -y golang curl jq termux-api termux-services
+pkg install -y curl jq termux-api termux-services
 
 if [[ ! -f "$PROJECT_DIR/cmd/wagwd/main.go" ]]; then
   echo "Mengambil source gateway..."
@@ -26,7 +26,14 @@ fi
 
 echo "[2/5] Build gateway..."
 mkdir -p "$WAGW_HOME/bin" "$WAGW_HOME/log" "$BIN_DIR"
-(cd "$PROJECT_DIR" && CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$WAGW_HOME/bin/wagwd" ./cmd/wagwd)
+if [[ "$(uname -m)" == "aarch64" && -f "$PROJECT_DIR/prebuilt/wagwd-android-arm64" ]]; then
+  echo "Menggunakan binary Android ARM64 siap pakai."
+  install -m 0755 "$PROJECT_DIR/prebuilt/wagwd-android-arm64" "$WAGW_HOME/bin/wagwd"
+else
+  echo "Prebuilt tidak cocok; build dari source."
+  pkg install -y golang
+  (cd "$PROJECT_DIR" && CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$WAGW_HOME/bin/wagwd" ./cmd/wagwd)
+fi
 install -m 0755 "$PROJECT_DIR/scripts/wagw" "$BIN_DIR/wagw"
 
 if [[ ! -s "$WAGW_HOME/token" ]]; then

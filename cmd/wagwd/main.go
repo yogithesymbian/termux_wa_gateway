@@ -121,6 +121,7 @@ func main() {
 	mux.HandleFunc("POST /api/pair", g.auth(g.pair))
 	mux.HandleFunc("POST /api/send", g.auth(g.send))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
+	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))
 	mux.HandleFunc("POST /api/logout", g.auth(g.logout))
 	server := &http.Server{Addr: listenAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
@@ -275,6 +276,37 @@ func (g *gateway) groups(w http.ResponseWriter, r *http.Request) {
 		OK     bool        `json:"ok"`
 		Groups []groupItem `json:"groups"`
 	}{OK: true, Groups: items})
+}
+
+func (g *gateway) groupFromLink(w http.ResponseWriter, r *http.Request) {
+	if !g.online.Load() || g.client.Store.ID == nil {
+		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "WhatsApp is not connected"})
+		return
+	}
+	var req struct {
+		Link string `json:"link"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: err.Error()})
+		return
+	}
+	if strings.TrimSpace(req.Link) == "" {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "group invite link is required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	group, err := g.client.GetGroupInfoFromLink(ctx, req.Link)
+	if err != nil {
+		log.Printf("resolve group link failed: %v", err)
+		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		OK   bool   `json:"ok"`
+		JID  string `json:"jid"`
+		Name string `json:"name"`
+	}{OK: true, JID: group.JID.String(), Name: group.Name})
 }
 
 func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {

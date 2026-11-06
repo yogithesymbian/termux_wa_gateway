@@ -133,6 +133,14 @@ Tidak perlu menunggu gambar baru untuk mencari JID. Daftar grup dan JID bisa dim
 wagw groups
 ```
 
+Untuk akun dengan sangat banyak grup, query seluruh grup dapat timeout. Gunakan invite link grup agar hanya satu grup yang diperiksa:
+
+```bash
+wagw group-link "https://chat.whatsapp.com/KODE_INVITE"
+```
+
+Command mengembalikan nama dan JID grup tanpa membuat akun bergabung ulang. Jika invite link tidak tersedia, JID tetap bisa ditangkap dari log saat pesan berikutnya masuk ke grup.
+
 JID tersebut diperlukan untuk memastikan gambar dari grup lain tidak ikut menjadi status. Tahap publish nantinya akan mengunduh media, deduplikasi berdasarkan message ID di SQLite, mengunggah gambar ke Status Broadcast, dan menambahkan caption `automation post story by YogiWaGateway`.
 
 ## Development
