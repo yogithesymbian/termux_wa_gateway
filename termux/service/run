@@ -3,4 +3,7 @@ exec 2>&1
 export HOME="@HOME@"
 export WAGW_DATA_DIR="@HOME@/.wagw"
 export WAGW_TOKEN="$(tr -d '\r\n' < '@HOME@/.wagw/token')"
+if [ -f "@HOME@/.wagw/config.env" ]; then
+  . "@HOME@/.wagw/config.env"
+fi
 exec "@HOME@/.wagw/bin/wagwd"

@@ -33,6 +33,9 @@ if [[ ! -s "$WAGW_HOME/token" ]]; then
   umask 077
   head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$WAGW_HOME/token"
 fi
+if [[ ! -s "$WAGW_HOME/config.env" ]]; then
+  install -m 0600 "$PROJECT_DIR/termux/config.env.example" "$WAGW_HOME/config.env"
+fi
 
 echo "[3/5] Memasang background service..."
 mkdir -p "$SERVICE_DIR/log"

@@ -1,0 +1,74 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+var gatewayTimezone = time.FixedZone("Asia/Makassar", 8*60*60)
+
+type stateStore struct {
+	db *sql.DB
+}
+
+func openStateStore(ctx context.Context, path string) (*stateStore, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	_, err = db.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS daily_replies (
+			sender TEXT NOT NULL,
+			local_day TEXT NOT NULL,
+			replied_at TEXT NOT NULL,
+			PRIMARY KEY (sender, local_day)
+		)
+	`)
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("create daily reply state: %w", err)
+	}
+	return &stateStore{db: db}, nil
+}
+
+func (s *stateStore) repliedOn(ctx context.Context, sender string, at time.Time) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, nil
+	}
+	var found int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT 1 FROM daily_replies WHERE sender = ? AND local_day = ?",
+		sender, localDay(at),
+	).Scan(&found)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *stateStore) markReplied(ctx context.Context, sender string, at time.Time) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT OR IGNORE INTO daily_replies (sender, local_day, replied_at)
+		VALUES (?, ?, ?)
+	`, sender, localDay(at), at.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+func (s *stateStore) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+func localDay(at time.Time) string {
+	return at.In(gatewayTimezone).Format("2006-01-02")
+}

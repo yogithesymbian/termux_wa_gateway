@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -23,7 +24,13 @@ func (g *gateway) runAutoReplyWorker() {
 }
 
 func (g *gateway) handleIncomingMessage(event *events.Message) {
-	if event == nil || event.Message == nil || event.Info.IsFromMe || event.Info.IsGroup {
+	if event == nil || event.Message == nil || event.Info.IsFromMe {
+		return
+	}
+	if event.Info.IsGroup {
+		if event.Message.GetImageMessage() != nil {
+			log.Printf("group image observed: group=%s message=%s sender=%s", event.Info.Chat, event.Info.ID, event.Info.Sender)
+		}
 		return
 	}
 	if event.Info.Chat.IsBroadcastList() || event.Info.Chat.Server == types.NewsletterServer {
@@ -38,12 +45,25 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), autoReplyTimeout)
 	defer cancel()
-	_, err := g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{
+	sender := event.Info.Sender.ToNonAD().String()
+	alreadyReplied, err := g.state.repliedOn(ctx, sender, time.Now())
+	if err != nil {
+		log.Printf("read daily reply state for %s failed: %v", sender, err)
+		return
+	}
+	if alreadyReplied {
+		return
+	}
+
+	_, err = g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{
 		Conversation: proto.String(reply),
 	})
 	if err != nil {
 		log.Printf("auto-reply to %s failed: %v", event.Info.Chat, err)
 		return
+	}
+	if err = g.state.markReplied(ctx, sender, time.Now()); err != nil {
+		log.Printf("save daily reply state for %s failed: %v", sender, err)
 	}
 	log.Printf("auto-reply sent to %s", event.Info.Chat)
 }
@@ -71,21 +91,43 @@ func extractMessageText(message *waE2E.Message) string {
 // It returns false for unknown messages so the gateway stays silent by default.
 func autoReplyFor(message string) (string, bool) {
 	raw := strings.TrimSpace(message)
-	text := strings.ToLower(raw)
+	text := normalizeText(raw)
+	words := make(map[string]struct{})
+	for _, word := range strings.Fields(text) {
+		words[word] = struct{}{}
+	}
 
 	switch {
 	case text == "ping":
 		return "pong", true
-	case text == "halo" || text == "hai" || text == "hi":
-		return "Halo juga 👋\nKetik *menu* untuk melihat pilihan.", true
-	case text == "menu":
-		return "*Menu*\n1. Informasi\n2. Bantuan\n3. Kontak admin", true
 	case strings.HasPrefix(text, "nama saya "):
 		name := strings.TrimSpace(raw[len("nama saya "):])
 		if name != "" {
 			return "Halo, " + name + " 👋", true
 		}
+	case hasAnyWord(words, "menu", "help", "bantuan"):
+		return "*Menu*\n1. Informasi\n2. Bantuan\n3. Kontak admin", true
+	case hasAnyWord(words, "halo", "hai", "hi", "hello", "assalamualaikum"):
+		return "Halo juga 👋\nKetik *menu* untuk melihat pilihan.", true
 	}
 
 	return "", false
+}
+
+func normalizeText(input string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSpace(r) {
+			return unicode.ToLower(r)
+		}
+		return ' '
+	}, input)), " ")
+}
+
+func hasAnyWord(words map[string]struct{}, candidates ...string) bool {
+	for _, candidate := range candidates {
+		if _, found := words[candidate]; found {
+			return true
+		}
+	}
+	return false
 }

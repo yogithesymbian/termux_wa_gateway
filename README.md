@@ -86,6 +86,8 @@ wagw logout
 
 Gateway memproses pesan pribadi masuk melalui satu worker queue agar balasan tetap berurutan dan beban tetap ringan. Pesan dari akun sendiri, grup, broadcast, newsletter, dan media tanpa caption diabaikan secara default.
 
+Setiap pengirim hanya mendapat satu auto-reply per hari berdasarkan zona waktu Asia/Makassar. State tersimpan permanen di `~/.wagw/state.db`, sehingga restart gateway tidak mereset batas harian. Redis tidak diperlukan.
+
 Rule bawaan:
 
 - `ping` → `pong`
@@ -93,7 +95,36 @@ Rule bawaan:
 - `menu` → daftar menu contoh
 - `nama saya <nama>` → sapaan menggunakan nama
 
-Tambahkan atau ubah condition di fungsi `autoReplyFor` pada `cmd/wagwd/autoreply.go`, kemudian jalankan kembali `bash install.sh` untuk rebuild dan restart gateway. Pesan yang tidak cocok dengan rule tidak akan dibalas.
+Pencocokan mengabaikan kapitalisasi dan tanda baca serta dapat mengenali keyword di dalam kalimat. Tambahkan atau ubah kamus di fungsi `autoReplyFor` pada `cmd/wagwd/autoreply.go`, kemudian jalankan kembali `bash install.sh` untuk rebuild dan restart gateway. Pesan yang tidak cocok dengan rule tidak akan dibalas.
+
+## Konfigurasi
+
+Konfigurasi lokal tersimpan di `~/.wagw/config.env` dan tidak tertimpa saat update:
+
+```bash
+nano ~/.wagw/config.env
+wagw restart
+```
+
+Nilai default:
+
+```bash
+export WAGW_DEVICE_NAME="YoAndroidGateway"
+export WAGW_AUTO_STATUS="false"
+export WAGW_STATUS_GROUP_JID=""
+```
+
+`WAGW_DEVICE_NAME` diterapkan saat pairing baru. Device yang sudah tertaut bisa langsung di-rename dengan mengetuk namanya di menu Linked devices, atau logout dan pair ulang agar nama konfigurasi digunakan.
+
+## Rencana auto-status dari grup
+
+Auto-status sengaja nonaktif sampai JID grup sumber dikunci. Ketika gateway menerima gambar baru dari grup, log mencatat `group=<JID>`, message ID, dan sender tanpa mengunduh atau mem-post gambar:
+
+```bash
+wagw logs | grep "group image observed"
+```
+
+JID tersebut diperlukan untuk memastikan gambar dari grup lain tidak ikut menjadi status. Tahap publish nantinya akan mengunduh media, deduplikasi berdasarkan message ID di SQLite, mengunggah gambar ke Status Broadcast, dan menambahkan caption `automation post story by YogiWaGateway`.
 
 ## Development
 

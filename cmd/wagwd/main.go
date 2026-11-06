@@ -21,6 +21,7 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	waStore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -31,6 +32,7 @@ var nonDigits = regexp.MustCompile(`\D`)
 
 type gateway struct {
 	client   *whatsmeow.Client
+	state    *stateStore
 	token    string
 	ready    chan struct{}
 	incoming chan *events.Message
@@ -65,13 +67,21 @@ func main() {
 		log.Fatalf("open session database: %v", err)
 	}
 	defer container.Close()
+	state, err := openStateStore(ctx, filepath.Join(dataDir, "state.db"))
+	if err != nil {
+		log.Fatalf("open gateway state: %v", err)
+	}
+	defer state.Close()
 	device, err := container.GetFirstDevice(ctx)
 	if err != nil {
 		log.Fatalf("load session: %v", err)
 	}
 
+	deviceName := getenv("WAGW_DEVICE_NAME", "YoAndroidGateway")
+	waStore.DeviceProps.Os = proto.String(deviceName)
 	g := &gateway{
 		client:   whatsmeow.NewClient(device, nil),
+		state:    state,
 		token:    token,
 		ready:    make(chan struct{}),
 		incoming: make(chan *events.Message, 64),

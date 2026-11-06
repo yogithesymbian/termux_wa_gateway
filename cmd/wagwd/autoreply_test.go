@@ -16,6 +16,8 @@ func TestAutoReplyFor(t *testing.T) {
 	}{
 		{name: "ping", input: "  PING ", want: "pong", matched: true},
 		{name: "greeting", input: "Halo", want: "Halo juga 👋\nKetik *menu* untuk melihat pilihan.", matched: true},
+		{name: "greeting in sentence", input: "Halo, selamat pagi!", want: "Halo juga 👋\nKetik *menu* untuk melihat pilihan.", matched: true},
+		{name: "dictionary menu", input: "Saya perlu bantuan", want: "*Menu*\n1. Informasi\n2. Bantuan\n3. Kontak admin", matched: true},
 		{name: "name", input: "Nama saya Yogi", want: "Halo, Yogi 👋", matched: true},
 		{name: "empty name", input: "nama saya   ", matched: false},
 		{name: "unknown", input: "pesan biasa", matched: false},
