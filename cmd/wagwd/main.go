@@ -253,7 +253,9 @@ func (g *gateway) groups(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "WhatsApp is not connected"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	// Joined group discovery can be slow on accounts with many groups because
+	// WhatsApp returns group metadata and participants in the same response.
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	groups, err := g.client.GetJoinedGroups(ctx)
 	if err != nil {
