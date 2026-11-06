@@ -82,6 +82,19 @@ wagw token
 wagw logout
 ```
 
+## Auto-reply
+
+Gateway memproses pesan pribadi masuk melalui satu worker queue agar balasan tetap berurutan dan beban tetap ringan. Pesan dari akun sendiri, grup, broadcast, newsletter, dan media tanpa caption diabaikan secara default.
+
+Rule bawaan:
+
+- `ping` → `pong`
+- `halo`, `hai`, atau `hi` → sapaan dan petunjuk menu
+- `menu` → daftar menu contoh
+- `nama saya <nama>` → sapaan menggunakan nama
+
+Tambahkan atau ubah condition di fungsi `autoReplyFor` pada `cmd/wagwd/autoreply.go`, kemudian jalankan kembali `bash install.sh` untuk rebuild dan restart gateway. Pesan yang tidak cocok dengan rule tidak akan dibalas.
+
 ## Development
 
 ```bash

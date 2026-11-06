@@ -30,11 +30,12 @@ import (
 var nonDigits = regexp.MustCompile(`\D`)
 
 type gateway struct {
-	client *whatsmeow.Client
-	token  string
-	ready  chan struct{}
-	paired atomic.Bool
-	online atomic.Bool
+	client   *whatsmeow.Client
+	token    string
+	ready    chan struct{}
+	incoming chan *events.Message
+	paired   atomic.Bool
+	online   atomic.Bool
 }
 
 type response struct {
@@ -69,9 +70,15 @@ func main() {
 		log.Fatalf("load session: %v", err)
 	}
 
-	g := &gateway{client: whatsmeow.NewClient(device, nil), token: token, ready: make(chan struct{})}
+	g := &gateway{
+		client:   whatsmeow.NewClient(device, nil),
+		token:    token,
+		ready:    make(chan struct{}),
+		incoming: make(chan *events.Message, 64),
+	}
 	g.paired.Store(device.ID != nil)
 	g.client.AddEventHandler(g.handleEvent)
+	go g.runAutoReplyWorker()
 
 	if device.ID == nil {
 		qr, err := g.client.GetQRChannel(ctx)
@@ -122,7 +129,7 @@ func main() {
 }
 
 func (g *gateway) handleEvent(evt any) {
-	switch evt.(type) {
+	switch event := evt.(type) {
 	case *events.Connected:
 		g.online.Store(true)
 		if g.client.Store.ID != nil {
@@ -135,6 +142,12 @@ func (g *gateway) handleEvent(evt any) {
 	case *events.LoggedOut:
 		g.online.Store(false)
 		g.paired.Store(false)
+	case *events.Message:
+		select {
+		case g.incoming <- event:
+		default:
+			log.Printf("auto-reply queue full; dropping message %s", event.Info.ID)
+		}
 	}
 }
 
