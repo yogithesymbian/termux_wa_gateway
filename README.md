@@ -88,12 +88,15 @@ Gateway memproses pesan pribadi masuk melalui satu worker queue agar balasan tet
 
 Setiap pengirim hanya mendapat satu auto-reply per hari berdasarkan zona waktu Asia/Makassar. State tersimpan permanen di `~/.wagw/state.db`, sehingga restart gateway tidak mereset batas harian. Redis tidak diperlukan.
 
-Rule bawaan:
+Vibe balasan dibuat untuk akun pribadi, bukan customer-service bot. Rule bawaan:
 
 - `ping` → `pong`
-- `halo`, `hai`, atau `hi` → sapaan dan petunjuk menu
-- `menu` → daftar menu contoh
+- Sapaan seperti `halo`, `hai`, atau `assalamualaikum` → konfirmasi personal
+- Kata `urgent`, `darurat`, `mendesak`, atau `penting` → menyarankan telepon jika mendesak
+- Ucapan terima kasih → respons singkat
+- Kalimat pertanyaan → konfirmasi akan dibaca dan dibalas
 - `nama saya <nama>` → sapaan menggunakan nama
+- Pesan lain → personal away-message umum
 
 Pencocokan mengabaikan kapitalisasi dan tanda baca serta dapat mengenali keyword di dalam kalimat. Tambahkan atau ubah kamus di fungsi `autoReplyFor` pada `cmd/wagwd/autoreply.go`, kemudian jalankan kembali `bash install.sh` untuk rebuild dan restart gateway. Pesan yang tidak cocok dengan rule tidak akan dibalas.
 
@@ -122,6 +125,12 @@ Auto-status sengaja nonaktif sampai JID grup sumber dikunci. Ketika gateway mene
 
 ```bash
 wagw logs | grep "group image observed"
+```
+
+Tidak perlu menunggu gambar baru untuk mencari JID. Daftar grup dan JID bisa diminta langsung:
+
+```bash
+wagw groups
 ```
 
 JID tersebut diperlukan untuk memastikan gambar dari grup lain tidak ikut menjadi status. Tahap publish nantinya akan mengunduh media, deduplikasi berdasarkan message ID di SQLite, mengunggah gambar ke Status Broadcast, dan menambahkan caption `automation post story by YogiWaGateway`.

@@ -15,12 +15,13 @@ func TestAutoReplyFor(t *testing.T) {
 		matched bool
 	}{
 		{name: "ping", input: "  PING ", want: "pong", matched: true},
-		{name: "greeting", input: "Halo", want: "Halo juga 👋\nKetik *menu* untuk melihat pilihan.", matched: true},
-		{name: "greeting in sentence", input: "Halo, selamat pagi!", want: "Halo juga 👋\nKetik *menu* untuk melihat pilihan.", matched: true},
-		{name: "dictionary menu", input: "Saya perlu bantuan", want: "*Menu*\n1. Informasi\n2. Bantuan\n3. Kontak admin", matched: true},
-		{name: "name", input: "Nama saya Yogi", want: "Halo, Yogi 👋", matched: true},
-		{name: "empty name", input: "nama saya   ", matched: false},
-		{name: "unknown", input: "pesan biasa", matched: false},
+		{name: "greeting", input: "Halo", want: "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway_", matched: true},
+		{name: "greeting in sentence", input: "Halo, selamat pagi!", want: "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway_", matched: true},
+		{name: "urgent", input: "Ini penting dan mendesak", want: "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n_Auto-reply dari YogiWaGateway_", matched: true},
+		{name: "question", input: "Kapan bisa datang?", want: "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n_Auto-reply dari YogiWaGateway_", matched: true},
+		{name: "name", input: "Nama saya Yogi", want: "Halo, Yogi 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway_", matched: true},
+		{name: "empty name", input: "nama saya   ", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway_", matched: true},
+		{name: "unknown", input: "pesan biasa", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway_", matched: true},
 	}
 
 	for _, test := range tests {

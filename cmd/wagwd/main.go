@@ -120,6 +120,7 @@ func main() {
 	mux.HandleFunc("GET /api/status", g.auth(g.status))
 	mux.HandleFunc("POST /api/pair", g.auth(g.pair))
 	mux.HandleFunc("POST /api/send", g.auth(g.send))
+	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
 	mux.HandleFunc("POST /api/logout", g.auth(g.logout))
 	server := &http.Server{Addr: listenAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
@@ -247,6 +248,32 @@ func (g *gateway) send(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response{OK: true, Status: "sent", ID: resp.ID})
 }
 
+func (g *gateway) groups(w http.ResponseWriter, r *http.Request) {
+	if !g.online.Load() || g.client.Store.ID == nil {
+		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "WhatsApp is not connected"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	groups, err := g.client.GetJoinedGroups(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
+		return
+	}
+	type groupItem struct {
+		JID  string `json:"jid"`
+		Name string `json:"name"`
+	}
+	items := make([]groupItem, 0, len(groups))
+	for _, group := range groups {
+		items = append(items, groupItem{JID: group.JID.String(), Name: group.Name})
+	}
+	writeJSON(w, http.StatusOK, struct {
+		OK     bool        `json:"ok"`
+		Groups []groupItem `json:"groups"`
+	}{OK: true, Groups: items})
+}
+
 func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
 	if g.client.Store.ID == nil {
 		writeJSON(w, http.StatusOK, response{OK: true, Status: "already logged out"})
@@ -271,7 +298,7 @@ func decodeJSON(r *http.Request, dst any) error {
 	return nil
 }
 
-func writeJSON(w http.ResponseWriter, code int, body response) {
+func writeJSON(w http.ResponseWriter, code int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
