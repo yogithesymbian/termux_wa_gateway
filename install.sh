@@ -9,7 +9,7 @@ fi
 REPO_URL="${WAGW_REPO_URL:-git@github.com:yogithesymbian/termux_wa_gateway.git}"
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$PWD/install.sh}")" && pwd)"
 WAGW_HOME="${WAGW_HOME:-$HOME/.wagw}"
-BIN_DIR="$HOME/.local/bin"
+BIN_DIR="$PREFIX/bin"
 SERVICE_DIR="$PREFIX/var/service/wagw"
 
 echo "[1/5] Memasang dependency Termux..."
@@ -54,12 +54,7 @@ else
   sv up wagw
 fi
 
-case ":$PATH:" in
-  *":$BIN_DIR:"*) ;;
-  *) echo "export PATH=\"\$HOME/.local/bin:\$PATH\"" >> "$HOME/.bashrc" ;;
-esac
-
 echo
-echo "Instalasi selesai. Buka ulang Termux, lalu:"
+echo "Instalasi selesai. Jalankan:"
 echo "  wagw status"
 echo "  wagw pair 628123456789"
