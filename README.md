@@ -4,15 +4,25 @@ Gateway WhatsApp ringan untuk Termux tanpa root, Chromium, Docker, atau proot. G
 
 > Proyek ini tidak berafiliasi dengan WhatsApp atau Meta. Gunakan nomor testing lebih dahulu; integrasi tidak resmi selalu memiliki risiko perubahan protokol atau pembatasan akun.
 
-## Install dari source lokal
+## Install di Termux
+
+Install Termux dan Termux:Boot dari sumber yang sama, buka Termux:Boot satu kali, lalu jalankan di Termux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yogithesymbian/termux_wa_gateway/main/install.sh | bash
+```
+
+Installer akan mengambil source resmi, build binary Android di HP, membuat token privat, memasang background service, dan menyiapkan auto-start.
+
+### Install dari source lokal
 
 Salin repository ke Termux lalu jalankan:
 
 ```bash
+git clone https://github.com/yogithesymbian/termux_wa_gateway.git
+cd termux_wa_gateway
 bash install.sh
 ```
-
-Setelah repository dipublikasikan, installer satu-command akan ditambahkan menggunakan URL repository yang nyata. Jangan menjalankan contoh URL/placeholder.
 
 ## Pair dan kirim pesan
 

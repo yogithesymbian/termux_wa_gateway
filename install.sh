@@ -6,13 +6,22 @@ if [[ "${PREFIX:-}" != /data/data/com.termux/files/usr ]]; then
   exit 1
 fi
 
-PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_URL="${WAGW_REPO_URL:-https://github.com/yogithesymbian/termux_wa_gateway.git}"
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$PWD/install.sh}")" && pwd)"
 WAGW_HOME="${WAGW_HOME:-$HOME/.wagw}"
 BIN_DIR="$HOME/.local/bin"
 SERVICE_DIR="$PREFIX/var/service/wagw"
 
 echo "[1/5] Memasang dependency Termux..."
 pkg install -y golang git curl jq termux-api termux-services
+
+if [[ ! -f "$PROJECT_DIR/cmd/wagwd/main.go" ]]; then
+  echo "Mengambil source gateway..."
+  TEMP_SOURCE="$(mktemp -d)"
+  trap 'rm -rf -- "$TEMP_SOURCE"' EXIT
+  git clone --depth 1 "$REPO_URL" "$TEMP_SOURCE/source"
+  PROJECT_DIR="$TEMP_SOURCE/source"
+fi
 
 echo "[2/5] Build gateway..."
 mkdir -p "$WAGW_HOME/bin" "$WAGW_HOME/log" "$BIN_DIR"
