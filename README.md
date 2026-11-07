@@ -156,6 +156,8 @@ yogiwa test-ai "halo"
 
 Output `mode: ai_reply` menunjukkan AI berhasil; `local_fallback` berarti template lokal dipakai; `quick_reply` untuk sapaan ambigu. Preview AI tetap memakai satu slot dari batas global 20 panggilan per hari. Untuk tes nyata, minta **nomor lain yang belum mendapat auto-reply hari ini** mengirim pesan teks jelas, lalu periksa `yogiwa logs 50` dan chat di HP penerima. Klik tombol diuji dengan `yogiwa test-quick-reply` di bawah; satu follow-up tombol per orang per hari tersimpan lintas restart.
 
+`yogiwa test-ai` hanya memperlihatkan **draf respons lokal/AI** di Termux; tidak mengirim WA dan tidak memakai jatah balasan harian temanmu. Contoh `"" urgent`/`"" message` mensimulasikan klik tombol, tetapi klik nyata tetap harus dicoba di HP penerima dengan `yogiwa test-quick-reply`.
+
 Jika balasan AI berhasil, penerima juga melihat ringkasan token dan estimasi biaya panggilan OpenAI tersebut, misalnya:
 
 ```text
@@ -164,7 +166,7 @@ Jika balasan AI berhasil, penerima juga melihat ringkasan token dan estimasi bia
 
 Angka diambil dari `usage` pada respons API; tarif Standard `gpt-6-luna` yang dipakai saat implementasi adalah US$0.10 per 1 juta token input biasa, US$0.01 input dari cache, US$0.125/US$0.25 untuk cache write 30 menit/12 jam, dan US$0.50 output. Ini **estimasi untuk satu request AI**, bukan tagihan final akun. Lihat [tarif resmi OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) dan dashboard Usage untuk angka penagihan. Jika model lain digunakan atau rincian tarif tidak dapat dipastikan, gateway menampilkan token tanpa angka USD. Balasan lokal dan quick reply tidak menampilkan estimasi palsu.
 
-Untuk mengaktifkan fitur pada instalasi Android yang sudah menyimpan key dan `WAGW_AI_ENABLED="true"`, cukup ekstrak ZIP versi baru lalu jalankan `bash install.sh`; installer mempertahankan key, config, dan sesi WhatsApp. Penerima yang sudah mendapat balasan hari ini baru bisa melihat ringkasan pada balasan awal hari berikutnya.
+Untuk mengaktifkan fitur pada instalasi Android yang sudah menyimpan key dan `WAGW_AI_ENABLED="true"`, cukup ekstrak ZIP versi baru lalu jalankan `bash install.sh`; installer mempertahankan key, config, dan sesi WhatsApp. Penerima yang sudah mendapat balasan hari ini baru mendapat balasan awal lagi besok, kecuali state uji coba direset dengan `yogiwa reset-replies all`.
 
 ## Konfigurasi
 
@@ -183,12 +185,39 @@ export WAGW_AI_ENABLED="false"
 export WAGW_AI_MODEL="gpt-6-luna"
 export WAGW_AI_TIMEOUT_SECONDS="8"
 export WAGW_AI_DAILY_LIMIT="20"
+export WAGW_AUTOREPLY_EXCLUDE_PHONES=""
 export WAGW_AUTO_STATUS="false"
 export WAGW_STATUS_GROUP_JID="6282153380827-1582008013@g.us"
 export WAGW_STATUS_CAPTION="automation post story by YogiWaGateway"
 ```
 
 `WAGW_DEVICE_NAME` diterapkan saat pairing baru. Device yang sudah tertaut bisa langsung di-rename dengan mengetuk namanya di menu Linked devices, atau logout dan pair ulang agar nama konfigurasi digunakan.
+
+### Kecualikan nomor keluarga dari auto-reply
+
+Edit **hanya** file privat di Termux, jangan simpan nomor asli di repo atau ZIP:
+
+```bash
+nano ~/.wagw/config.env
+```
+
+Isi atau ubah satu baris ini, memakai nomor internasional tanpa `0` depan dan dipisahkan koma:
+
+```bash
+export WAGW_AUTOREPLY_EXCLUDE_PHONES="628111111111,628222222222"
+```
+
+Ganti angka contoh dengan nomor ibu/keluarga, simpan, lalu jalankan `yogiwa restart`. Nomor dalam daftar tidak mendapat balasan awal, klik tombol, atau panggilan AI; `yogiwa send` manual tetap bisa dipakai. Kalau WhatsApp hanya memberi identitas LID dan nomor belum bisa diketahui, gateway melewati auto-reply demi privasi dan mencatat alasannya di `yogiwa logs`. Jika isi daftar salah format, seluruh DM auto-reply berhenti sampai konfigurasinya dibetulkan; API dan Status tetap berjalan.
+
+### Ulangi tes auto-reply hari ini
+
+Jika teman sudah mendapat balasan atau sudah klik tombol hari ini, reset state uji coba:
+
+```bash
+yogiwa reset-replies all
+```
+
+Perintah ini mengosongkan penanda balasan awal, follow-up tombol, ID tombol lama, dan jatah panggilan AI harian. **Semua kontak yang tidak dikecualikan bisa memicu balasan lagi hari itu** setelah reset. Sesi WhatsApp, token, config, dan penanda gambar Status tidak dihapus; tidak perlu logout, pairing ulang, atau restart. Tombol yang dikirim sebelum reset tidak lagi bisa dipakai untuk follow-up. Setelah reset, minta teman mengirim pesan baru atau jalankan `yogiwa test-quick-reply 628...` lagi. Perintah bekerja saat WhatsApp offline selama `yogiwa health` masih aktif.
 
 ## Auto-status dari grup
 

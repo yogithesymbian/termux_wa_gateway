@@ -2,7 +2,7 @@
 
 This is an implementation map for commit `f73de4c`, not a proposal to rewrite the gateway. Requirement IDs refer to `requirements.md`.
 
-Later behavior is specified in `.kiro/specs/ai-conversational-replies/`; its AI-written reply, persisted button provenance, daily button follow-up, and preview endpoint supersede the relevant R5 snapshot below.
+Later behavior is specified in `.kiro/specs/ai-conversational-replies/` and `.kiro/specs/dm-exclusions-and-test-reset/`; they add AI-written replies, persisted button provenance, daily button follow-up, preview, private exclusions, and scoped reply-state reset beyond the R5 snapshot below.
 
 ## Runtime topology
 

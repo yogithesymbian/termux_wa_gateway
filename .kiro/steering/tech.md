@@ -3,7 +3,7 @@
 - Go module: `github.com/yogithesymbian/termux-wa-gateway`; Go version is pinned by `go.mod` (currently 1.27.0).
 - WhatsApp client: pinned `go.mau.fi/whatsmeow` multi-device protocol; protobuf messages for sends and events.
 - Storage: `modernc.org/sqlite`; `session.db` stores WhatsApp credentials, `state.db` stores daily reply and posted-status markers. Redis is not used.
-- Optional AI: direct HTTPS call to OpenAI Responses API for text intent classification. The key is read from `~/.wagw/openai_api_key`; daily call count is stored in `state.db`. Disabled unless `WAGW_AI_ENABLED=true`.
+- Optional AI: direct HTTPS call to OpenAI Responses API for bounded DM text and button replies. The key is read from `~/.wagw/openai_api_key`; daily call count is stored in `state.db`. Disabled unless `WAGW_AI_ENABLED=true`.
 - Runtime: Android Termux, without root, browser automation, Docker, or proot. ARM64 ZIP contains a prebuilt Android binary.
 - Background: `termux-services`/runit service `wagw` with `svlogd`; Termux:Boot starts services at boot. Android battery settings remain an external operational requirement.
 - Interface: local HTTP server at `127.0.0.1:21465` by default, with Bearer token from `~/.wagw/token` on every endpoint except `/health`.

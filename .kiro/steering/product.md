@@ -16,4 +16,4 @@ The project uses `whatsmeow`, not WPPConnect. It is an unofficial integration an
 
 The source of truth for implemented behavior is `.kiro/specs/gateway-baseline/`. New behavior belongs in a new spec before code changes.
 
-The auto-reply signature is `Custom Android AI Server by YogiAW`. Optional OpenAI intent classification is implemented in `.kiro/specs/ai-assisted-autoreply/` and remains disabled by default.
+The auto-reply signature is `Custom Android AI Server by YogiAW`. Optional OpenAI replies are implemented in `.kiro/specs/ai-conversational-replies/` and remain disabled by default. Private DM exclusions and test-state reset are specified in `.kiro/specs/dm-exclusions-and-test-reset/`.

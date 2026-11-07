@@ -82,6 +82,10 @@ case "$cmd" in
     fi
     api POST /api/test-ai "$(jq -nc --arg message "$2" --arg choice "$choice" '{message:$message,choice:$choice}')" | jq .
     ;;
+  reset-replies)
+    [[ $# -eq 2 && "$2" == "all" ]] || { echo 'Pakai: yogiwa reset-replies all' >&2; exit 2; }
+    api POST /api/reset-replies '{"scope":"all"}' | jq .
+    ;;
   groups)
     groups_json="$(api GET /api/groups)" || {
       printf '%s' "$groups_json" >&2
@@ -115,7 +119,7 @@ case "$cmd" in
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
   help|-h|--help)
-    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|test-quick-reply|test-ai|groups|group-info|group-link|logout|token|logs|ai-key"
+    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|test-quick-reply|test-ai|reset-replies|groups|group-info|group-link|logout|token|logs|ai-key"
     ;;
   *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
 esac

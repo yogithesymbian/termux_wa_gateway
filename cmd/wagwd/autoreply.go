@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"time"
@@ -33,6 +34,9 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 		return
 	}
 	if response := event.Message.GetInteractiveResponseMessage().GetNativeFlowResponseMessage(); response != nil {
+		if !event.Info.IsGroup && g.skipExcludedDM(event) {
+			return
+		}
 		log.Printf("interactive response received: chat=%s sender=%s name=%s params=%s", event.Info.Chat, event.Info.Sender, response.GetName(), response.GetParamsJSON())
 		g.confirmQuickReplyChoice(event, response.GetParamsJSON())
 		return
@@ -45,6 +49,9 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 		return
 	}
 	if event.Info.Chat.IsBroadcastList() || event.Info.Chat.Server == types.NewsletterServer {
+		return
+	}
+	if g.skipExcludedDM(event) {
 		return
 	}
 
@@ -116,8 +123,72 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	log.Printf("auto-reply sent to %s mode=%s", event.Info.Chat, mode)
 }
 
+func parseExcludedPhones(raw string) (map[string]struct{}, error) {
+	phones := make(map[string]struct{})
+	if strings.TrimSpace(raw) == "" {
+		return phones, nil
+	}
+	for _, entry := range strings.Split(raw, ",") {
+		phone := strings.TrimSpace(entry)
+		phone = strings.TrimPrefix(phone, "+")
+		if len(phone) < 7 || len(phone) > 15 || phone[0] == '0' {
+			return nil, errors.New("invalid excluded phone")
+		}
+		for _, digit := range phone {
+			if digit < '0' || digit > '9' {
+				return nil, errors.New("invalid excluded phone")
+			}
+		}
+		phones[phone] = struct{}{}
+	}
+	return phones, nil
+}
+
+// skipExcludedDM fails closed for an unknown LID when exclusions are active.
+// That protects private contacts whose phone number is absent from the event.
+func (g *gateway) skipExcludedDM(event *events.Message) bool {
+	if g.exclusionInvalid {
+		return true
+	}
+	if len(g.excludedPhones) == 0 {
+		return false
+	}
+	knownPN := false
+	for _, jid := range []types.JID{event.Info.Sender, event.Info.SenderAlt, event.Info.Chat} {
+		if jid.Server == types.DefaultUserServer {
+			knownPN = true
+			if _, excluded := g.excludedPhones[jid.User]; excluded {
+				log.Printf("auto-reply skipped: excluded contact")
+				return true
+			}
+		}
+	}
+	if knownPN {
+		return false
+	}
+	if event.Info.Sender.Server != types.HiddenUserServer {
+		return false
+	}
+	if g.client == nil || g.client.Store == nil || g.client.Store.LIDs == nil {
+		log.Printf("auto-reply skipped: unresolved LID with exclusions configured")
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	pn, err := g.client.Store.LIDs.GetPNForLID(ctx, event.Info.Sender.ToNonAD())
+	if err != nil || pn.IsEmpty() {
+		log.Printf("auto-reply skipped: unresolved LID with exclusions configured")
+		return true
+	}
+	if _, excluded := g.excludedPhones[pn.User]; excluded {
+		log.Printf("auto-reply skipped: excluded contact")
+		return true
+	}
+	return false
+}
+
 func (g *gateway) confirmQuickReplyChoice(event *events.Message, paramsJSON string) {
-	if event.Info.IsGroup || event.Info.Chat.IsBroadcastList() || event.Info.Chat.Server == types.NewsletterServer || event.Info.Chat.Server != types.DefaultUserServer {
+	if event.Info.IsGroup || event.Info.Chat.IsBroadcastList() || event.Info.Chat.Server == types.NewsletterServer || (event.Info.Chat.Server != types.DefaultUserServer && event.Info.Chat.Server != types.HiddenUserServer) {
 		return
 	}
 	quotedID := event.Message.GetInteractiveResponseMessage().GetContextInfo().GetStanzaID()

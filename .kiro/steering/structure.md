@@ -4,7 +4,7 @@
 cmd/wagwd/main.go       server startup, connection lifecycle, HTTP API, pairing, sends, group queries
 cmd/wagwd/dns.go        Android DNS resolver for the static prebuilt binary
 cmd/wagwd/autoreply.go incoming event worker, DM replies, quick-reply confirmation, group image Status
-cmd/wagwd/ai.go        optional OpenAI intent classification and local reply templates
+cmd/wagwd/ai.go        optional OpenAI reply generation, usage estimate, and legacy classification
 cmd/wagwd/state.go     SQLite tables for daily replies and posted Status messages
 cmd/wagwd/*_test.go   small unit tests for API auth/health, reply text, and SQLite state
 scripts/wagw           yogiwa/wagw CLI wrapper around local API and service commands

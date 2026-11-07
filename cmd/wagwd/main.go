@@ -36,18 +36,20 @@ import (
 var nonDigits = regexp.MustCompile(`\D`)
 
 type gateway struct {
-	client          *whatsmeow.Client
-	state           *stateStore
-	ai              *aiClassifier
-	token           string
-	ready           chan struct{}
-	incoming        chan *events.Message
-	autoStatus      bool
-	statusGroupJID  types.JID
-	statusCaption   string
-	quickReplyTests sync.Map
-	paired          atomic.Bool
-	online          atomic.Bool
+	client           *whatsmeow.Client
+	state            *stateStore
+	ai               *aiClassifier
+	excludedPhones   map[string]struct{}
+	exclusionInvalid bool
+	token            string
+	ready            chan struct{}
+	incoming         chan *events.Message
+	autoStatus       bool
+	statusGroupJID   types.JID
+	statusCaption    string
+	quickReplyTests  sync.Map
+	paired           atomic.Bool
+	online           atomic.Bool
 }
 
 type response struct {
@@ -101,17 +103,25 @@ func main() {
 		log.Fatal("WAGW_AUTO_STATUS=true requires WAGW_STATUS_GROUP_JID")
 	}
 	ai := loadAIClassifier(dataDir)
+	excludedPhones, exclusionErr := parseExcludedPhones(os.Getenv("WAGW_AUTOREPLY_EXCLUDE_PHONES"))
+	if exclusionErr != nil {
+		log.Printf("auto-reply disabled: invalid WAGW_AUTOREPLY_EXCLUDE_PHONES; use comma-separated international phone numbers")
+	} else if len(excludedPhones) > 0 {
+		log.Printf("auto-reply exclusions loaded: %d phone(s)", len(excludedPhones))
+	}
 	waStore.DeviceProps.Os = proto.String(deviceName)
 	g := &gateway{
-		client:         whatsmeow.NewClient(device, nil),
-		state:          state,
-		ai:             ai,
-		token:          token,
-		ready:          make(chan struct{}),
-		incoming:       make(chan *events.Message, 64),
-		autoStatus:     autoStatus,
-		statusGroupJID: statusGroupJID,
-		statusCaption:  getenv("WAGW_STATUS_CAPTION", "automation post story by YogiWaGateway"),
+		client:           whatsmeow.NewClient(device, nil),
+		state:            state,
+		ai:               ai,
+		excludedPhones:   excludedPhones,
+		exclusionInvalid: exclusionErr != nil,
+		token:            token,
+		ready:            make(chan struct{}),
+		incoming:         make(chan *events.Message, 64),
+		autoStatus:       autoStatus,
+		statusGroupJID:   statusGroupJID,
+		statusCaption:    getenv("WAGW_STATUS_CAPTION", "automation post story by YogiWaGateway"),
 	}
 	if autoStatus {
 		log.Printf("auto-status enabled for group %s", statusGroupJID)
@@ -148,6 +158,7 @@ func main() {
 	mux.HandleFunc("POST /api/test-list", g.auth(g.testList))
 	mux.HandleFunc("POST /api/test-quick-reply", g.auth(g.testQuickReply))
 	mux.HandleFunc("POST /api/test-ai", g.auth(g.testAIReply))
+	mux.HandleFunc("POST /api/reset-replies", g.auth(g.resetReplies))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
 	mux.HandleFunc("POST /api/group-info", g.auth(g.groupInfo))
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))
@@ -444,6 +455,29 @@ func (g *gateway) testAIReply(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": mode, "reply": reply, "whatsapp_sent": false})
+}
+
+func (g *gateway) resetReplies(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Scope string `json:"scope"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: err.Error()})
+		return
+	}
+	if req.Scope != "all" {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "scope must be all"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	counts, err := g.state.resetReplyState(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, response{OK: false, Error: "failed to reset reply state"})
+		return
+	}
+	log.Printf("reply test state reset: daily_replies=%d button_followups=%d quick_reply_messages=%d ai_daily_requests=%d", counts["daily_replies"], counts["button_followups"], counts["quick_reply_messages"], counts["ai_daily_requests"])
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "reply_state_reset", "cleared": counts, "session_preserved": true, "status_history_preserved": true})
 }
 
 func buildAutoReplyQuickReplyMessage() *waE2E.Message {

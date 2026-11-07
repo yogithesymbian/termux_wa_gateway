@@ -153,6 +153,29 @@ func (s *stateStore) markButtonFollowup(ctx context.Context, sender string, at t
 	return err
 }
 
+func (s *stateStore) resetReplyState(ctx context.Context) (map[string]int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	counts := make(map[string]int64, 4)
+	for _, table := range []string{"daily_replies", "button_followups", "quick_reply_messages", "ai_daily_requests"} {
+		result, err := tx.ExecContext(ctx, "DELETE FROM "+table)
+		if err != nil {
+			return nil, err
+		}
+		counts[table], err = result.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
+
 func (s *stateStore) Close() error {
 	if s == nil || s.db == nil {
 		return nil
