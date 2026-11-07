@@ -38,6 +38,7 @@ var nonDigits = regexp.MustCompile(`\D`)
 type gateway struct {
 	client          *whatsmeow.Client
 	state           *stateStore
+	ai              *aiClassifier
 	token           string
 	ready           chan struct{}
 	incoming        chan *events.Message
@@ -99,10 +100,12 @@ func main() {
 	if autoStatus && statusGroupJID.IsEmpty() {
 		log.Fatal("WAGW_AUTO_STATUS=true requires WAGW_STATUS_GROUP_JID")
 	}
+	ai := loadAIClassifier(dataDir)
 	waStore.DeviceProps.Os = proto.String(deviceName)
 	g := &gateway{
 		client:         whatsmeow.NewClient(device, nil),
 		state:          state,
+		ai:             ai,
 		token:          token,
 		ready:          make(chan struct{}),
 		incoming:       make(chan *events.Message, 64),

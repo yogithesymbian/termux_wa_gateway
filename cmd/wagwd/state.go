@@ -33,12 +33,34 @@ func openStateStore(ctx context.Context, path string) (*stateStore, error) {
 			group_jid TEXT NOT NULL,
 			posted_at TEXT NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS ai_daily_requests (
+			local_day TEXT PRIMARY KEY,
+			request_count INTEGER NOT NULL
+		);
 	`)
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("create daily reply state: %w", err)
 	}
 	return &stateStore{db: db}, nil
+}
+
+// claimAIRequest counts an attempt before contacting OpenAI, so a process
+// restart cannot reset the daily cap. A failed API call still uses one slot.
+func (s *stateStore) claimAIRequest(ctx context.Context, at time.Time, limit int) (bool, error) {
+	if s == nil || s.db == nil || limit < 1 {
+		return false, nil
+	}
+	result, err := s.db.ExecContext(ctx, `
+		INSERT INTO ai_daily_requests (local_day, request_count) VALUES (?, 1)
+		ON CONFLICT(local_day) DO UPDATE SET request_count = request_count + 1
+		WHERE request_count < ?
+	`, localDay(at), limit)
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
 }
 
 func (s *stateStore) statusPosted(ctx context.Context, messageID string) (bool, error) {

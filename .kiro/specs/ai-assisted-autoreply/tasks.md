@@ -1,8 +1,8 @@
-# Proposed tasks
+# Tasks
 
-- [ ] Confirm AI role: classify into curated replies first, or generate wording for tested contacts.
-- [ ] Add disabled-by-default configuration and private key loading.
-- [ ] Implement bounded Responses API adapter and deterministic fallback.
-- [ ] Test filtering, daily budget, timeout, malformed response, and failed WhatsApp send behavior.
-- [ ] Test with a separate WhatsApp recipient, inspect reply quality and measured token cost.
-- [ ] Update baseline spec, README, packaging instructions, and Android install guidance after verification.
+- [x] Select intent classification with local reply templates for version 1.
+- [x] Add disabled-by-default configuration and private key loading.
+- [x] Implement bounded Responses API adapter, daily budget, and deterministic fallback.
+- [x] Verify request shape, local fallback guards, and daily budget with local Go tests; build Android ARM64 binary.
+- [x] Update baseline links, README, and Termux installation guidance.
+- [ ] Install on the user's Android device and test with a separate WhatsApp recipient using the user's own OpenAI project key. Measure actual token use and confirm reply quality.

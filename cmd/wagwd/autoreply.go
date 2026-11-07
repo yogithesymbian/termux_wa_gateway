@@ -67,6 +67,26 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	}
 
 	mode := "text"
+	// Only plain DM text reaches OpenAI. The existing local rules remain the
+	// fallback and quick-reply transport keeps its current behavior.
+	if g.ai != nil && !useQuickReply && normalizeText(body) != "ping" {
+		if aiText := plainDMText(event.Message); aiText != "" {
+			if len([]rune(aiText)) <= aiMaxInputRunes {
+				allowed, claimErr := g.state.claimAIRequest(ctx, time.Now(), g.ai.dailyLimit)
+				if claimErr != nil {
+					log.Printf("AI daily budget read failed: %v", claimErr)
+				} else if allowed {
+					intent, classifyErr := g.ai.classify(ctx, aiText)
+					if classifyErr != nil {
+						log.Printf("AI classification failed; using local reply: %v", classifyErr)
+					} else {
+						reply = aiReplyForIntent(intent)
+						mode = "ai_template"
+					}
+				}
+			}
+		}
+	}
 	if useQuickReply {
 		_, err = g.sendQuickReply(ctx, event.Info.Chat)
 		if err != nil {
@@ -199,6 +219,16 @@ func extractMessageText(message *waE2E.Message) string {
 		return text
 	}
 	return message.GetDocumentMessage().GetCaption()
+}
+
+func plainDMText(message *waE2E.Message) string {
+	if message == nil {
+		return ""
+	}
+	if text := message.GetConversation(); text != "" {
+		return text
+	}
+	return message.GetExtendedTextMessage().GetText()
 }
 
 // autoReplyFor selects the contextual text and whether an ambiguous message

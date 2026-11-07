@@ -25,7 +25,9 @@ if [[ ! -f "$PROJECT_DIR/cmd/wagwd/main.go" ]]; then
 fi
 
 echo "[2/5] Build gateway..."
+umask 077
 mkdir -p "$WAGW_HOME/bin" "$WAGW_HOME/log" "$BIN_DIR"
+chmod 0700 "$WAGW_HOME"
 if [[ "$(uname -m)" == "aarch64" && -f "$PROJECT_DIR/prebuilt/wagwd-android-arm64" ]]; then
   echo "Menggunakan binary Android ARM64 siap pakai."
   install -m 0755 "$PROJECT_DIR/prebuilt/wagwd-android-arm64" "$WAGW_HOME/bin/wagwd"

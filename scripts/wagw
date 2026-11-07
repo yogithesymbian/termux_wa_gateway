@@ -90,10 +90,24 @@ case "$cmd" in
     api POST /api/group-info "$(jq -nc --arg jid "$2" '{jid:$jid}')" | jq .
     ;;
   logout) api POST /api/logout '{}' ;;
+  ai-key)
+    umask 077
+    mkdir -p "$WAGW_HOME"
+    chmod 0700 "$WAGW_HOME"
+    read -r -s -p "Tempel secret API key OpenAI, lalu Enter (teks tidak terlihat): " ai_secret </dev/tty || { echo >&2; exit 1; }
+    echo
+    [[ -n "$ai_secret" ]] || { echo "Key kosong; tidak disimpan." >&2; exit 1; }
+    ai_tmp="$(mktemp "$WAGW_HOME/.openai_api_key.XXXXXX")"
+    printf '%s' "$ai_secret" > "$ai_tmp"
+    unset ai_secret
+    chmod 0600 "$ai_tmp"
+    mv -f "$ai_tmp" "$WAGW_HOME/openai_api_key"
+    echo "Key tersimpan privat. Aktifkan WAGW_AI_ENABLED=true di ~/.wagw/config.env, lalu yogiwa restart."
+    ;;
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
   help|-h|--help)
-    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|test-quick-reply|groups|group-info|group-link|logout|token|logs"
+    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|test-quick-reply|groups|group-info|group-link|logout|token|logs|ai-key"
     ;;
   *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
 esac

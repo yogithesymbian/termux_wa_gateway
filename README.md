@@ -6,7 +6,7 @@ Command utama adalah `yogiwa`. Alias lama `wagw` tetap tersedia untuk kompatibil
 
 Untuk mengembangkan fitur tanpa mengubah alur yang sudah berjalan, mulai dari [baseline spec](.kiro/specs/gateway-baseline/requirements.md), [desain runtime](.kiro/specs/gateway-baseline/design.md), dan [panduan perubahan](.kiro/steering/workflow.md). Setiap fitur atau perbaikan berikutnya mendapat spec tersendiri.
 
-Signature auto-reply sekarang `Custom Android AI Server by YogiAW`. Ini nama tampilan; [integrasi OpenAI masih berupa rencana](.kiro/specs/ai-assisted-autoreply/requirements.md) dan belum melakukan panggilan API. Panduan [pembuatan API key](.kiro/specs/ai-assisted-autoreply/api-key-setup.md) dipakai saat fitur itu siap diuji.
+Signature auto-reply sekarang `Custom Android AI Server by YogiAW`. [Pengenalan pesan dengan OpenAI](.kiro/specs/ai-assisted-autoreply/requirements.md) tersedia sebagai fitur opsional dan mati secara default. Gateway tetap bisa memakai balasan lokal saat fitur itu dimatikan atau API gagal.
 
 > Proyek ini tidak berafiliasi dengan WhatsApp atau Meta. Gunakan nomor testing lebih dahulu; integrasi tidak resmi selalu memiliki risiko perubahan protokol atau pembatasan akun.
 
@@ -108,6 +108,43 @@ Vibe balasan dibuat untuk akun pribadi, bukan customer-service bot. Rule bawaan:
 
 Pencocokan mengabaikan kapitalisasi dan tanda baca serta dapat mengenali keyword di dalam kalimat. Sapaan singkat atau pesan ambigu bisa mendapat quick reply; pesan yang sudah cukup jelas mendapat teks biasa. Jika tidak ada rule khusus yang cocok, gateway memakai pesan default. Sebelum mengubah kamus di `autoReplyFor` pada `cmd/wagwd/autoreply.go`, buat spec perubahan, lalu jalankan kembali `bash install.sh` untuk build dan restart gateway.
 
+### AI opsional untuk pesan pribadi
+
+AI hanya membaca **teks pesan pribadi pertama yang memenuhi syarat pada hari itu**. AI memilih kategori pesan; kalimat balasan tetap berasal dari template di gateway. Pesan grup, gambar, caption media, riwayat chat, dan database WhatsApp tidak dikirim ke OpenAI. `ping` dan sapaan pendek yang memakai quick reply tetap melalui alur lama. Jika API gagal, gateway memakai balasan lokal. Batas awal: 20 panggilan AI per hari kalender Asia/Makassar, tersimpan di SQLite dan tidak reset saat restart.
+
+Setelah memasang ZIP baru dengan `bash install.sh`, jalankan di **Termux biasa**:
+
+```bash
+yogiwa ai-key
+```
+
+Saat muncul `Tempel secret API key OpenAI...`, **paste key yang kamu buat di dashboard OpenAI, lalu tekan Enter**. Layar tidak menampilkan karakter saat kamu paste; itu normal. Perintah menyimpan key sebagai `~/.wagw/openai_api_key` dengan permission privat. Jangan tulis key di README, folder Download, `config.env`, atau chat.
+
+Kemudian buka konfigurasi yang sudah ada di Android:
+
+```bash
+nano ~/.wagw/config.env
+```
+
+Tambahkan atau ubah baris ini menjadi `true`:
+
+```bash
+export WAGW_AI_ENABLED="true"
+```
+
+Simpan di nano dengan **Ctrl+O**, Enter, lalu **Ctrl+X**. Setelah itu:
+
+```bash
+yogiwa restart
+yogiwa health
+yogiwa status
+yogiwa logs 30
+```
+
+Cari log `AI classification enabled`; jika key belum bisa dibaca, log menjelaskan sebabnya dan balasan lokal tetap berjalan. **Tidak perlu `export` apa pun sebelum `bash install.sh`**, dan tidak perlu logout atau pairing ulang. Installer tidak menimpa `~/.wagw/config.env` yang sudah ada. Untuk mematikan AI, ubah `WAGW_AI_ENABLED` menjadi `false` lalu `yogiwa restart`. Model default `gpt-6-luna`; lihat [panduan API key dan izin](.kiro/specs/ai-assisted-autoreply/api-key-setup.md) sebelum mengaktifkan.
+
+Untuk tes, minta **nomor lain yang belum mendapat auto-reply hari ini** mengirim pesan teks yang jelas, misalnya “Besok jam berapa bisa telepon?”. Lihat `yogiwa logs 50`; baris `AI classified intent=...` berarti request AI berhasil, sedangkan `AI classification failed` berarti balasan lokal dipakai. Pesan `halo` saja mengikuti quick reply lama sehingga tidak memicu API AI. Respons WhatsApp di HP penerima tetap perlu dicek langsung.
+
 ## Konfigurasi
 
 Konfigurasi lokal tersimpan di `~/.wagw/config.env` dan tidak tertimpa saat update:
@@ -121,6 +158,10 @@ Nilai default:
 
 ```bash
 export WAGW_DEVICE_NAME="YoAndroidGateway"
+export WAGW_AI_ENABLED="false"
+export WAGW_AI_MODEL="gpt-6-luna"
+export WAGW_AI_TIMEOUT_SECONDS="8"
+export WAGW_AI_DAILY_LIMIT="20"
 export WAGW_AUTO_STATUS="false"
 export WAGW_STATUS_GROUP_JID="6282153380827-1582008013@g.us"
 export WAGW_STATUS_CAPTION="automation post story by YogiWaGateway"
