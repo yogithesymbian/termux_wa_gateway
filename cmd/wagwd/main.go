@@ -545,16 +545,44 @@ func (g *gateway) groupInfo(w http.ResponseWriter, r *http.Request) {
 
 func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
 	if g.client.Store.ID == nil {
+		g.paired.Store(false)
 		writeJSON(w, http.StatusOK, response{OK: true, Status: "already logged out"})
 		return
 	}
+	if !g.client.IsConnected() {
+		if err := g.clearLocalSession(r.Context()); err != nil {
+			writeJSON(w, http.StatusInternalServerError, response{OK: false, Error: "WhatsApp is disconnected and clearing the local session failed: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, response{OK: true, Status: "local session cleared", Message: "Gateway credentials were removed locally. If this device still appears in WhatsApp Linked devices, remove it from your primary phone while online."})
+		return
+	}
 	if err := g.client.Logout(r.Context()); err != nil {
+		if !g.client.IsConnected() {
+			if clearErr := g.clearLocalSession(r.Context()); clearErr == nil {
+				writeJSON(w, http.StatusOK, response{OK: true, Status: "local session cleared", Message: "WhatsApp disconnected during logout, so gateway credentials were removed locally. If this device still appears in WhatsApp Linked devices, remove it from your primary phone while online."})
+				return
+			} else {
+				writeJSON(w, http.StatusInternalServerError, response{OK: false, Error: fmt.Sprintf("logout failed: %v; clearing the local session also failed: %v", err, clearErr)})
+				return
+			}
+		}
 		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
 		return
 	}
 	g.paired.Store(false)
 	g.online.Store(false)
 	writeJSON(w, http.StatusOK, response{OK: true, Status: "logged out", Message: "restart service before pairing again"})
+}
+
+func (g *gateway) clearLocalSession(ctx context.Context) error {
+	g.client.Disconnect()
+	if err := g.client.Store.Delete(ctx); err != nil {
+		return err
+	}
+	g.paired.Store(false)
+	g.online.Store(false)
+	return nil
 }
 
 func decodeJSON(r *http.Request, dst any) error {
