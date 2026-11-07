@@ -31,13 +31,16 @@ import (
 var nonDigits = regexp.MustCompile(`\D`)
 
 type gateway struct {
-	client   *whatsmeow.Client
-	state    *stateStore
-	token    string
-	ready    chan struct{}
-	incoming chan *events.Message
-	paired   atomic.Bool
-	online   atomic.Bool
+	client         *whatsmeow.Client
+	state          *stateStore
+	token          string
+	ready          chan struct{}
+	incoming       chan *events.Message
+	autoStatus     bool
+	statusGroupJID types.JID
+	statusCaption  string
+	paired         atomic.Bool
+	online         atomic.Bool
 }
 
 type response struct {
@@ -78,13 +81,30 @@ func main() {
 	}
 
 	deviceName := getenv("WAGW_DEVICE_NAME", "YoAndroidGateway")
+	autoStatus := strings.EqualFold(strings.TrimSpace(os.Getenv("WAGW_AUTO_STATUS")), "true")
+	statusGroupJID := types.JID{}
+	if configuredJID := strings.TrimSpace(os.Getenv("WAGW_STATUS_GROUP_JID")); configuredJID != "" {
+		statusGroupJID, err = types.ParseJID(configuredJID)
+		if err != nil || statusGroupJID.Server != types.GroupServer {
+			log.Fatalf("WAGW_STATUS_GROUP_JID must be a valid group JID ending in @g.us")
+		}
+	}
+	if autoStatus && statusGroupJID.IsEmpty() {
+		log.Fatal("WAGW_AUTO_STATUS=true requires WAGW_STATUS_GROUP_JID")
+	}
 	waStore.DeviceProps.Os = proto.String(deviceName)
 	g := &gateway{
-		client:   whatsmeow.NewClient(device, nil),
-		state:    state,
-		token:    token,
-		ready:    make(chan struct{}),
-		incoming: make(chan *events.Message, 64),
+		client:         whatsmeow.NewClient(device, nil),
+		state:          state,
+		token:          token,
+		ready:          make(chan struct{}),
+		incoming:       make(chan *events.Message, 64),
+		autoStatus:     autoStatus,
+		statusGroupJID: statusGroupJID,
+		statusCaption:  getenv("WAGW_STATUS_CAPTION", "automation post story by YogiWaGateway"),
+	}
+	if autoStatus {
+		log.Printf("auto-status enabled for group %s", statusGroupJID)
 	}
 	g.paired.Store(device.ID != nil)
 	g.client.AddEventHandler(g.handleEvent)

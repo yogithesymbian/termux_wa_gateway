@@ -27,13 +27,43 @@ func openStateStore(ctx context.Context, path string) (*stateStore, error) {
 			local_day TEXT NOT NULL,
 			replied_at TEXT NOT NULL,
 			PRIMARY KEY (sender, local_day)
-		)
+		);
+		CREATE TABLE IF NOT EXISTS posted_status_messages (
+			message_id TEXT PRIMARY KEY,
+			group_jid TEXT NOT NULL,
+			posted_at TEXT NOT NULL
+		);
 	`)
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("create daily reply state: %w", err)
 	}
 	return &stateStore{db: db}, nil
+}
+
+func (s *stateStore) statusPosted(ctx context.Context, messageID string) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, nil
+	}
+	var found int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT 1 FROM posted_status_messages WHERE message_id = ?", messageID,
+	).Scan(&found)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *stateStore) markStatusPosted(ctx context.Context, messageID, groupJID string, at time.Time) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT OR IGNORE INTO posted_status_messages (message_id, group_jid, posted_at)
+		VALUES (?, ?, ?)
+	`, messageID, groupJID, at.UTC().Format(time.RFC3339Nano))
+	return err
 }
 
 func (s *stateStore) repliedOn(ctx context.Context, sender string, at time.Time) (bool, error) {

@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -14,6 +15,7 @@ import (
 )
 
 const autoReplyTimeout = 15 * time.Second
+const autoStatusTimeout = 90 * time.Second
 
 // runAutoReplyWorker processes messages sequentially. A single worker keeps
 // replies ordered and prevents a message burst from spawning unlimited work.
@@ -30,6 +32,7 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	if event.Info.IsGroup {
 		if event.Message.GetImageMessage() != nil {
 			log.Printf("group image observed: group=%s message=%s sender=%s", event.Info.Chat, event.Info.ID, event.Info.Sender)
+			g.publishGroupImageStatus(event)
 		}
 		return
 	}
@@ -66,6 +69,68 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 		log.Printf("save daily reply state for %s failed: %v", sender, err)
 	}
 	log.Printf("auto-reply sent to %s", event.Info.Chat)
+}
+
+func (g *gateway) publishGroupImageStatus(event *events.Message) {
+	if !g.autoStatus || event.Info.Chat != g.statusGroupJID || event.SourceWebMsg != nil {
+		return
+	}
+	image := event.Message.GetImageMessage()
+	if image == nil {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), autoStatusTimeout)
+	defer cancel()
+	messageID := string(event.Info.ID)
+	posted, err := g.state.statusPosted(ctx, messageID)
+	if err != nil {
+		log.Printf("read auto-status state for %s failed: %v", messageID, err)
+		return
+	}
+	if posted {
+		log.Printf("auto-status skipped duplicate message=%s", messageID)
+		return
+	}
+
+	data, err := g.client.DownloadAny(ctx, event.Message)
+	if err != nil {
+		log.Printf("auto-status download message=%s failed: %v", messageID, err)
+		return
+	}
+	upload, err := g.client.Upload(ctx, data, whatsmeow.MediaImage)
+	if err != nil {
+		log.Printf("auto-status upload message=%s failed: %v", messageID, err)
+		return
+	}
+	mimetype := image.GetMimetype()
+	if mimetype == "" {
+		mimetype = "image/jpeg"
+	}
+	_, err = g.client.SendMessage(ctx, types.StatusBroadcastJID, &waE2E.Message{
+		ImageMessage: &waE2E.ImageMessage{
+			Caption:       proto.String(g.statusCaption),
+			Mimetype:      proto.String(mimetype),
+			URL:           proto.String(upload.URL),
+			DirectPath:    proto.String(upload.DirectPath),
+			MediaKey:      upload.MediaKey,
+			FileEncSHA256: upload.FileEncSHA256,
+			FileSHA256:    upload.FileSHA256,
+			FileLength:    proto.Uint64(upload.FileLength),
+			Height:        image.Height,
+			Width:         image.Width,
+			JPEGThumbnail: image.JPEGThumbnail,
+		},
+	})
+	if err != nil {
+		log.Printf("auto-status publish message=%s failed: %v", messageID, err)
+		return
+	}
+	if err = g.state.markStatusPosted(ctx, messageID, event.Info.Chat.String(), time.Now()); err != nil {
+		log.Printf("save auto-status state for %s failed: %v", messageID, err)
+		return
+	}
+	log.Printf("auto-status published: group=%s message=%s", event.Info.Chat, messageID)
 }
 
 func extractMessageText(message *waE2E.Message) string {

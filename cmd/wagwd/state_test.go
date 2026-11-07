@@ -32,3 +32,23 @@ func TestDailyReplyState(t *testing.T) {
 		t.Fatalf("next day = %v, %v; want false, nil", replied, err)
 	}
 }
+
+func TestPostedStatusState(t *testing.T) {
+	ctx := context.Background()
+	store, err := openStateStore(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const messageID = "3EB0ABC123"
+	if posted, err := store.statusPosted(ctx, messageID); err != nil || posted {
+		t.Fatalf("fresh status = %v, %v; want false, nil", posted, err)
+	}
+	if err = store.markStatusPosted(ctx, messageID, "123@g.us", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if posted, err := store.statusPosted(ctx, messageID); err != nil || !posted {
+		t.Fatalf("saved status = %v, %v; want true, nil", posted, err)
+	}
+}

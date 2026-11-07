@@ -116,14 +116,15 @@ Nilai default:
 ```bash
 export WAGW_DEVICE_NAME="YoAndroidGateway"
 export WAGW_AUTO_STATUS="false"
-export WAGW_STATUS_GROUP_JID=""
+export WAGW_STATUS_GROUP_JID="6282153380827-1582008013@g.us"
+export WAGW_STATUS_CAPTION="automation post story by YogiWaGateway"
 ```
 
 `WAGW_DEVICE_NAME` diterapkan saat pairing baru. Device yang sudah tertaut bisa langsung di-rename dengan mengetuk namanya di menu Linked devices, atau logout dan pair ulang agar nama konfigurasi digunakan.
 
-## Rencana auto-status dari grup
+## Auto-status dari grup
 
-Auto-status sengaja nonaktif sampai JID grup sumber dikunci. Ketika gateway menerima gambar baru dari grup, log mencatat `group=<JID>`, message ID, dan sender tanpa mengunduh atau mem-post gambar:
+Setelah `WAGW_AUTO_STATUS` diubah menjadi `true`, gambar baru dari grup yang JID-nya dikunci akan otomatis diteruskan ke WhatsApp Status. Pesan history, gambar dari grup lain, dan message ID yang pernah diproses akan diabaikan. Deduplikasi tersimpan di SQLite sehingga tetap berlaku setelah restart.
 
 ```bash
 yogiwa logs | grep "group image observed"
@@ -143,7 +144,7 @@ yogiwa group-link "https://chat.whatsapp.com/KODE_INVITE"
 
 Command mengembalikan nama dan JID grup tanpa membuat akun bergabung ulang. Jika invite link tidak tersedia, JID tetap bisa ditangkap dari log saat pesan berikutnya masuk ke grup.
 
-JID tersebut diperlukan untuk memastikan gambar dari grup lain tidak ikut menjadi status. Tahap publish nantinya akan mengunduh media, deduplikasi berdasarkan message ID di SQLite, mengunggah gambar ke Status Broadcast, dan menambahkan caption `automation post story by YogiWaGateway`.
+Privasi penonton mengikuti pengaturan Status WhatsApp akun. Untuk mematikan fitur tanpa menghapus konfigurasi, ubah `WAGW_AUTO_STATUS` menjadi `false`, lalu jalankan `yogiwa restart`.
 
 ## Development
 
