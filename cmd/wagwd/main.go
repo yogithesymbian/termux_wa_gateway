@@ -341,16 +341,8 @@ func (g *gateway) testQuickReply(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	messageID := g.client.GenerateMessageID()
-	bizNodes, err := quickReplyBizNodes()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, response{OK: false, Error: "generate quick-reply metadata: " + err.Error()})
-		return
-	}
 	g.quickReplyTests.Store(string(messageID), target.String())
-	_, err = g.client.SendMessage(ctx, target, buildTestQuickReplyMessage(), whatsmeow.SendRequestExtra{
-		ID:              messageID,
-		AdditionalNodes: &bizNodes,
-	})
+	_, err := g.sendQuickReplyWithID(ctx, target, messageID)
 	if err != nil {
 		g.quickReplyTests.Delete(string(messageID))
 		log.Printf("test quick-reply send to %s failed, sending text fallback: %v", target, err)
@@ -367,7 +359,7 @@ func (g *gateway) testQuickReply(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response{OK: true, Status: "server_accepted", Message: "WhatsApp accepted the send request; check recipient display and delivery/read receipt", ID: string(messageID)})
 }
 
-func buildTestQuickReplyMessage() *waE2E.Message {
+func buildAutoReplyQuickReplyMessage() *waE2E.Message {
 	params := func(label, id string) string {
 		encoded, _ := json.Marshal(map[string]string{"display_text": label, "id": id})
 		return string(encoded)
@@ -389,6 +381,21 @@ func buildTestQuickReplyMessage() *waE2E.Message {
 			},
 		},
 	}
+}
+
+func (g *gateway) sendQuickReply(ctx context.Context, target types.JID) (whatsmeow.SendResponse, error) {
+	return g.sendQuickReplyWithID(ctx, target, g.client.GenerateMessageID())
+}
+
+func (g *gateway) sendQuickReplyWithID(ctx context.Context, target types.JID, messageID types.MessageID) (whatsmeow.SendResponse, error) {
+	bizNodes, err := quickReplyBizNodes()
+	if err != nil {
+		return whatsmeow.SendResponse{}, fmt.Errorf("generate quick-reply metadata: %w", err)
+	}
+	return g.client.SendMessage(ctx, target, buildAutoReplyQuickReplyMessage(), whatsmeow.SendRequestExtra{
+		ID:              messageID,
+		AdditionalNodes: &bizNodes,
+	})
 }
 
 func quickReplyBizNodes() ([]waBinary.Node, error) {

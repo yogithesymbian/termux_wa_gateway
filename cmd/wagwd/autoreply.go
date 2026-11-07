@@ -48,7 +48,7 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	}
 
 	body := extractMessageText(event.Message)
-	reply, matched := autoReplyFor(body)
+	reply, matched, useQuickReply := autoReplyFor(body)
 	if !matched {
 		return
 	}
@@ -65,9 +65,23 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 		return
 	}
 
-	_, err = g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{
-		Conversation: proto.String(reply),
-	})
+	mode := "text"
+	if useQuickReply {
+		_, err = g.sendQuickReply(ctx, event.Info.Chat)
+		if err != nil {
+			log.Printf("auto-reply quick reply to %s failed, sending text fallback: %v", event.Info.Chat, err)
+			_, err = g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{
+				Conversation: proto.String(reply),
+			})
+			mode = "text_fallback"
+		} else {
+			mode = "quick_reply"
+		}
+	} else {
+		_, err = g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{
+			Conversation: proto.String(reply),
+		})
+	}
 	if err != nil {
 		log.Printf("auto-reply to %s failed: %v", event.Info.Chat, err)
 		return
@@ -75,7 +89,7 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	if err = g.state.markReplied(ctx, sender, time.Now()); err != nil {
 		log.Printf("save daily reply state for %s failed: %v", sender, err)
 	}
-	log.Printf("auto-reply sent to %s", event.Info.Chat)
+	log.Printf("auto-reply sent to %s mode=%s", event.Info.Chat, mode)
 }
 
 func (g *gateway) confirmQuickReplyChoice(event *events.Message, paramsJSON string) {
@@ -186,35 +200,73 @@ func extractMessageText(message *waE2E.Message) string {
 	return message.GetDocumentMessage().GetCaption()
 }
 
-// autoReplyFor is the only place that needs editing to add business rules.
-// It returns false for unknown messages so the gateway stays silent by default.
-func autoReplyFor(message string) (string, bool) {
+// autoReplyFor selects the contextual text and whether an ambiguous message
+// should receive quick-reply choices. The text is also the fallback if sending
+// the interactive message fails.
+func autoReplyFor(message string) (reply string, matched bool, useQuickReply bool) {
 	raw := strings.TrimSpace(message)
 	text := normalizeText(raw)
+	fields := strings.Fields(text)
 	words := make(map[string]struct{})
-	for _, word := range strings.Fields(text) {
+	for _, word := range fields {
 		words[word] = struct{}{}
 	}
 
 	switch {
 	case text == "ping":
-		return "pong", true
+		return "pong", true, false
 	case strings.HasPrefix(text, "nama saya "):
 		name := strings.TrimSpace(raw[len("nama saya "):])
 		if name != "" {
-			return "Halo, " + name + " 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
+			return "Halo, " + name + " 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
 		}
 	case hasAnyWord(words, "urgent", "darurat", "mendesak", "penting"):
-		return "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
+		return "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
 	case strings.Contains(text, "terima kasih") || hasAnyWord(words, "makasih", "thanks", "thx"):
-		return "Sama-sama 🙌 Pesanmu sudah masuk. Nanti aku cek lagi ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
-	case hasAnyWord(words, "halo", "hai", "hi", "hello", "assalamualaikum"):
-		return "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
+		return "Sama-sama 🙌 Pesanmu sudah masuk. Nanti aku cek lagi ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
 	case hasAnyWord(words, "apa", "apakah", "kapan", "dimana", "bagaimana", "kenapa", "bisa", "boleh"):
-		return "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
+		if !isAmbiguousOpening(text) {
+			return "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
+		}
+	case hasAnyWord(words, "halo", "hai", "hi", "hello", "assalamualaikum") && !isAmbiguousOpening(text):
+		return "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
 	}
 
-	return defaultAutoReplyMessage, true
+	return defaultAutoReplyMessage, true, isAmbiguousOpening(text)
+}
+
+// isAmbiguousOpening identifies messages that do not yet contain useful
+// context. It deliberately avoids treating every short message as ambiguous,
+// so short but meaningful text such as "tolong cek server" stays a text reply.
+func isAmbiguousOpening(text string) bool {
+	if text == "" {
+		return false
+	}
+	fillers := map[string]struct{}{
+		"halo": {}, "hai": {}, "hi": {}, "hello": {}, "assalamualaikum": {},
+		"selamat": {}, "pagi": {}, "siang": {}, "sore": {}, "malam": {},
+		"permisi": {}, "tes": {}, "test": {}, "bro": {}, "bang": {}, "mas": {},
+		"mbak": {}, "kak": {}, "pak": {}, "bu": {}, "gan": {},
+	}
+	allFillers := true
+	for _, word := range strings.Fields(text) {
+		if _, ok := fillers[word]; !ok {
+			allFillers = false
+			break
+		}
+	}
+	if allFillers {
+		return true
+	}
+	for _, phrase := range []string{
+		"mau tanya", "boleh tanya", "bisa bantu", "minta bantuan",
+		"ada waktu", "lagi sibuk", "tolong dong",
+	} {
+		if text == phrase {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeText(input string) string {

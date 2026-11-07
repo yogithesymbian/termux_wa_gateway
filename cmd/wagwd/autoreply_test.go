@@ -26,7 +26,7 @@ func TestAutoReplyFor(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, matched := autoReplyFor(test.input)
+			got, matched, _ := autoReplyFor(test.input)
 			if got != test.want || matched != test.matched {
 				t.Fatalf("autoReplyFor(%q) = %q, %v; want %q, %v", test.input, got, matched, test.want, test.matched)
 			}
