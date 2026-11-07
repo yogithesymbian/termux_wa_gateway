@@ -98,7 +98,7 @@ Setiap pengirim hanya mendapat satu auto-reply per hari berdasarkan zona waktu A
 
 Vibe balasan dibuat untuk akun pribadi, bukan customer-service bot. Rule bawaan:
 
-- `ping` → `pong`
+- `ping` → `pong` dengan footer auto-reply
 - Sapaan seperti `halo`, `hai`, atau `assalamualaikum` → konfirmasi personal
 - Kata `urgent`, `darurat`, `mendesak`, atau `penting` → menyarankan telepon jika mendesak
 - Ucapan terima kasih → respons singkat

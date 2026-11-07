@@ -298,7 +298,7 @@ func autoReplyFor(message string) (reply string, matched bool, useQuickReply boo
 
 	switch {
 	case text == "ping":
-		return "pong", true, false
+		return "pong\n\n" + autoReplySignature, true, false
 	case strings.HasPrefix(text, "nama saya "):
 		name := strings.TrimSpace(raw[len("nama saya "):])
 		if name != "" {

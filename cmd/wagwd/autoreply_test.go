@@ -15,7 +15,7 @@ func TestAutoReplyFor(t *testing.T) {
 		want    string
 		matched bool
 	}{
-		{name: "ping", input: "  PING ", want: "pong", matched: true},
+		{name: "ping", input: "  PING ", want: "pong\n\n" + expectedSignature, matched: true},
 		{name: "greeting", input: "Halo", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n" + expectedSignature, matched: true},
 		{name: "greeting in sentence", input: "Halo, selamat pagi!", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n" + expectedSignature, matched: true},
 		{name: "urgent", input: "Ini penting dan mendesak", want: "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n" + expectedSignature, matched: true},
