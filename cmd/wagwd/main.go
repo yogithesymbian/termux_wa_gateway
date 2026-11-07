@@ -59,6 +59,7 @@ type response struct {
 }
 
 func main() {
+	configureAndroidDNS()
 	dataDir := getenv("WAGW_DATA_DIR", filepath.Join(userHome(), ".wagw"))
 	listenAddr := getenv("WAGW_LISTEN", "127.0.0.1:21465")
 	token := strings.TrimSpace(os.Getenv("WAGW_TOKEN"))
@@ -279,8 +280,8 @@ func (g *gateway) pair(w http.ResponseWriter, r *http.Request) {
 	}
 	select {
 	case <-g.ready:
-	case <-time.After(10 * time.Second):
-		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "pairing connection is not ready; retry"})
+	case <-time.After(30 * time.Second):
+		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "WhatsApp pairing connection is not ready; check yogiwa logs for a connection or DNS error"})
 		return
 	case <-r.Context().Done():
 		return

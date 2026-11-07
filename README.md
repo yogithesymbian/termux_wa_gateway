@@ -58,6 +58,8 @@ yogiwa send 628123456789 "Halo dari Termux"
 
 Masukkan pairing code melalui WhatsApp → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.
 
+Binary Android siap pakai memakai DNS dari konfigurasi Termux (`$PREFIX/etc/resolv.conf`). Jika `yogiwa logs` masih menunjukkan kesalahan DNS, atur `WAGW_DNS_SERVERS` di `~/.wagw/config.env`, lalu jalankan `yogiwa restart`. Contoh nilai ada di `termux/config.env.example`.
+
 ## API
 
 API hanya listen di `127.0.0.1:21465` dan mulai aktif sebelum koneksi WhatsApp dibuat. Jika jaringan WhatsApp sedang offline, `/health` dan `/api/status` tetap bisa diakses; koneksi WhatsApp akan dicoba ulang otomatis dengan jeda bertahap. Pengiriman pesan dan pairing baru memerlukan koneksi internet. Token tersimpan dengan permission privat di `~/.wagw/token`.

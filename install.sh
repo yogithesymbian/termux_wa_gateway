@@ -13,7 +13,7 @@ BIN_DIR="$PREFIX/bin"
 SERVICE_DIR="$PREFIX/var/service/wagw"
 
 echo "[1/5] Memasang dependency Termux..."
-pkg install -y curl jq termux-api termux-services
+pkg install -y curl jq resolv-conf termux-api termux-services
 
 if [[ ! -f "$PROJECT_DIR/cmd/wagwd/main.go" ]]; then
   echo "Mengambil source gateway..."
