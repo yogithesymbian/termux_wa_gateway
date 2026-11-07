@@ -17,7 +17,8 @@ import (
 
 const autoReplyTimeout = 15 * time.Second
 const autoStatusTimeout = 90 * time.Second
-const defaultAutoReplyMessage = "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_"
+const autoReplySignature = "_Auto-reply dari Custom Android AI Server by YogiAW_"
+const defaultAutoReplyMessage = "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n" + autoReplySignature
 
 // runAutoReplyWorker processes messages sequentially. A single worker keeps
 // replies ordered and prevents a message burst from spawning unlimited work.
@@ -218,18 +219,18 @@ func autoReplyFor(message string) (reply string, matched bool, useQuickReply boo
 	case strings.HasPrefix(text, "nama saya "):
 		name := strings.TrimSpace(raw[len("nama saya "):])
 		if name != "" {
-			return "Halo, " + name + " 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
+			return "Halo, " + name + " 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n" + autoReplySignature, true, false
 		}
 	case hasAnyWord(words, "urgent", "darurat", "mendesak", "penting"):
-		return "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
+		return "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n" + autoReplySignature, true, false
 	case strings.Contains(text, "terima kasih") || hasAnyWord(words, "makasih", "thanks", "thx"):
-		return "Sama-sama 🙌 Pesanmu sudah masuk. Nanti aku cek lagi ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
+		return "Sama-sama 🙌 Pesanmu sudah masuk. Nanti aku cek lagi ya.\n\n" + autoReplySignature, true, false
 	case hasAnyWord(words, "apa", "apakah", "kapan", "dimana", "bagaimana", "kenapa", "bisa", "boleh"):
 		if !isAmbiguousOpening(text) {
-			return "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
+			return "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n" + autoReplySignature, true, false
 		}
 	case hasAnyWord(words, "halo", "hai", "hi", "hello", "assalamualaikum") && !isAmbiguousOpening(text):
-		return "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway Server_", true, false
+		return "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n" + autoReplySignature, true, false
 	}
 
 	return defaultAutoReplyMessage, true, isAmbiguousOpening(text)

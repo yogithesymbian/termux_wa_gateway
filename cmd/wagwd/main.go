@@ -404,7 +404,7 @@ func buildAutoReplyQuickReplyMessage() *waE2E.Message {
 		InteractiveMessage: &waE2E.InteractiveMessage{
 			Header: &waE2E.InteractiveMessage_Header{Title: proto.String("Halo 👋")},
 			Body:   &waE2E.InteractiveMessage_Body{Text: proto.String("Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang. Pilih salah satu opsi berikut:")},
-			Footer: &waE2E.InteractiveMessage_Footer{Text: proto.String("Auto-reply dari YogiWaGateway Server")},
+			Footer: &waE2E.InteractiveMessage_Footer{Text: proto.String("Auto-reply dari Custom Android AI Server by YogiAW")},
 			InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{
 				NativeFlowMessage: &waE2E.InteractiveMessage_NativeFlowMessage{
 					MessageVersion: &version,

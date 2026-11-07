@@ -8,6 +8,7 @@ import (
 )
 
 func TestAutoReplyFor(t *testing.T) {
+	const expectedSignature = "_Auto-reply dari Custom Android AI Server by YogiAW_"
 	tests := []struct {
 		name    string
 		input   string
@@ -15,13 +16,13 @@ func TestAutoReplyFor(t *testing.T) {
 		matched bool
 	}{
 		{name: "ping", input: "  PING ", want: "pong", matched: true},
-		{name: "greeting", input: "Halo", want: "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway Server_", matched: true},
-		{name: "greeting in sentence", input: "Halo, selamat pagi!", want: "Halo juga 👋 Pesanmu sudah masuk. Aku mungkin belum bisa balas sekarang, tapi nanti akan aku cek ya.\n\n_Auto-reply dari YogiWaGateway Server_", matched: true},
-		{name: "urgent", input: "Ini penting dan mendesak", want: "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n_Auto-reply dari YogiWaGateway Server_", matched: true},
-		{name: "question", input: "Kapan bisa datang?", want: "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", matched: true},
-		{name: "name", input: "Nama saya Yogi", want: "Halo, Yogi 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", matched: true},
-		{name: "empty name", input: "nama saya   ", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", matched: true},
-		{name: "unknown", input: "pesan biasa", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", matched: true},
+		{name: "greeting", input: "Halo", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n" + expectedSignature, matched: true},
+		{name: "greeting in sentence", input: "Halo, selamat pagi!", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n" + expectedSignature, matched: true},
+		{name: "urgent", input: "Ini penting dan mendesak", want: "Pesanmu sudah masuk dan kutandai penting. Kalau benar-benar mendesak, coba telepon aku ya.\n\n" + expectedSignature, matched: true},
+		{name: "question", input: "Kapan bisa datang?", want: "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n" + expectedSignature, matched: true},
+		{name: "name", input: "Nama saya Yogi", want: "Halo, Yogi 👋 Pesanmu sudah masuk. Nanti aku cek dan balas ya.\n\n" + expectedSignature, matched: true},
+		{name: "empty name", input: "nama saya   ", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n" + expectedSignature, matched: true},
+		{name: "unknown", input: "pesan biasa", want: "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n" + expectedSignature, matched: true},
 	}
 
 	for _, test := range tests {
@@ -31,6 +32,14 @@ func TestAutoReplyFor(t *testing.T) {
 				t.Fatalf("autoReplyFor(%q) = %q, %v; want %q, %v", test.input, got, matched, test.want, test.matched)
 			}
 		})
+	}
+}
+
+func TestAutoReplyQuickReplyFooter(t *testing.T) {
+	got := buildAutoReplyQuickReplyMessage().GetInteractiveMessage().GetFooter().GetText()
+	want := "Auto-reply dari Custom Android AI Server by YogiAW"
+	if got != want {
+		t.Fatalf("quick-reply footer = %q; want %q", got, want)
 	}
 }
 

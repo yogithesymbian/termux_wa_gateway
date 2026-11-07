@@ -6,6 +6,8 @@ Command utama adalah `yogiwa`. Alias lama `wagw` tetap tersedia untuk kompatibil
 
 Untuk mengembangkan fitur tanpa mengubah alur yang sudah berjalan, mulai dari [baseline spec](.kiro/specs/gateway-baseline/requirements.md), [desain runtime](.kiro/specs/gateway-baseline/design.md), dan [panduan perubahan](.kiro/steering/workflow.md). Setiap fitur atau perbaikan berikutnya mendapat spec tersendiri.
 
+Signature auto-reply sekarang `Custom Android AI Server by YogiAW`. Ini nama tampilan; [integrasi OpenAI masih berupa rencana](.kiro/specs/ai-assisted-autoreply/requirements.md) dan belum melakukan panggilan API. Panduan [pembuatan API key](.kiro/specs/ai-assisted-autoreply/api-key-setup.md) dipakai saat fitur itu siap diuji.
+
 > Proyek ini tidak berafiliasi dengan WhatsApp atau Meta. Gunakan nomor testing lebih dahulu; integrasi tidak resmi selalu memiliki risiko perubahan protokol atau pembatasan akun.
 
 ## Install dari ZIP di Android
