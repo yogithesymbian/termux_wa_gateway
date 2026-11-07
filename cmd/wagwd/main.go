@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -135,11 +136,6 @@ func main() {
 	} else {
 		close(g.ready)
 	}
-	if err = g.client.Connect(); err != nil {
-		log.Fatalf("connect WhatsApp: %v", err)
-	}
-	defer g.client.Disconnect()
-
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", g.health)
 	mux.HandleFunc("GET /api/status", g.auth(g.status))
@@ -152,13 +148,21 @@ func main() {
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))
 	mux.HandleFunc("POST /api/logout", g.auth(g.logout))
 	server := &http.Server{Addr: listenAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	listener, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		log.Fatalf("listen on %s: %v", listenAddr, err)
+	}
 
 	go func() {
 		log.Printf("WA Gateway listening on http://%s", listenAddr)
-		if serveErr := server.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		if serveErr := server.Serve(listener); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			log.Fatalf("HTTP server: %v", serveErr)
 		}
 	}()
+
+	connectCtx, cancelConnect := context.WithCancel(context.Background())
+	defer cancelConnect()
+	go g.connectWhatsApp(connectCtx)
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
@@ -166,6 +170,36 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = server.Shutdown(shutdownCtx)
+	g.client.Disconnect()
+}
+
+// connectWhatsApp retries initial connection failures without taking down the
+// local API. whatsmeow handles reconnects after an established connection.
+func (g *gateway) connectWhatsApp(ctx context.Context) {
+	delay := time.Second
+	const maxDelay = 30 * time.Second
+	for {
+		if err := g.client.Connect(); err != nil {
+			g.online.Store(false)
+			log.Printf("connect WhatsApp failed; retrying in %s: %v", delay, err)
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			if delay < maxDelay {
+				delay *= 2
+				if delay > maxDelay {
+					delay = maxDelay
+				}
+			}
+			continue
+		}
+		log.Printf("WhatsApp connection attempt started")
+		return
+	}
 }
 
 func (g *gateway) handleEvent(evt any) {

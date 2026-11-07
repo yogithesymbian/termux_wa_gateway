@@ -60,7 +60,7 @@ Masukkan pairing code melalui WhatsApp → Perangkat tertaut → Tautkan perangk
 
 ## API
 
-API hanya listen di `127.0.0.1:21465`. Token tersimpan dengan permission privat di `~/.wagw/token`.
+API hanya listen di `127.0.0.1:21465` dan mulai aktif sebelum koneksi WhatsApp dibuat. Jika jaringan WhatsApp sedang offline, `/health` dan `/api/status` tetap bisa diakses; koneksi WhatsApp akan dicoba ulang otomatis dengan jeda bertahap. Pengiriman pesan dan pairing baru memerlukan koneksi internet. Token tersimpan dengan permission privat di `~/.wagw/token`.
 
 ```bash
 TOKEN="$(yogiwa token)"
