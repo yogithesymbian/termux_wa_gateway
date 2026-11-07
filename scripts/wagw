@@ -66,6 +66,10 @@ case "$cmd" in
     phone="$2"; shift 2
     api POST /api/send "$(jq -nc --arg phone "$phone" --arg message "$*" '{phone:$phone,message:$message}')"
     ;;
+  test-list)
+    [[ $# -eq 2 ]] || { echo 'Pakai: yogiwa test-list 628123456789' >&2; exit 2; }
+    api POST /api/test-list "$(jq -nc --arg phone "$2" '{phone:$phone}')" | jq .
+    ;;
   groups)
     groups_json="$(api GET /api/groups)" || {
       printf '%s' "$groups_json" >&2
@@ -85,7 +89,7 @@ case "$cmd" in
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
   help|-h|--help)
-    echo "yogiwa start|stop|restart|status|health|pair|send|groups|group-info|group-link|logout|token|logs"
+    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|groups|group-info|group-link|logout|token|logs"
     ;;
   *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
 esac

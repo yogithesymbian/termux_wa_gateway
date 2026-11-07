@@ -140,6 +140,7 @@ func main() {
 	mux.HandleFunc("GET /api/status", g.auth(g.status))
 	mux.HandleFunc("POST /api/pair", g.auth(g.pair))
 	mux.HandleFunc("POST /api/send", g.auth(g.send))
+	mux.HandleFunc("POST /api/test-list", g.auth(g.testList))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
 	mux.HandleFunc("POST /api/group-info", g.auth(g.groupInfo))
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))
@@ -268,6 +269,58 @@ func (g *gateway) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, response{OK: true, Status: "sent", ID: resp.ID})
+}
+
+func (g *gateway) testList(w http.ResponseWriter, r *http.Request) {
+	if !g.online.Load() || g.client.Store.ID == nil {
+		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "WhatsApp is not connected"})
+		return
+	}
+	var req struct {
+		Phone string `json:"phone"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: err.Error()})
+		return
+	}
+	phone := nonDigits.ReplaceAllString(req.Phone, "")
+	if len(phone) < 7 || strings.HasPrefix(phone, "0") {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "use international format, e.g. 628123456789"})
+		return
+	}
+	target := types.NewJID(phone, types.DefaultUserServer)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	_, err := g.client.SendMessage(ctx, target, buildTestListMessage())
+	if err == nil {
+		writeJSON(w, http.StatusOK, response{OK: true, Status: "list_sent", Message: "list message sent; check the recipient WhatsApp"})
+		return
+	}
+	log.Printf("test list send to %s failed, sending text fallback: %v", target, err)
+	fallback := "Halo 👋 Ini tes auto-reply YogiWaGateway.\n\nPilih topik dengan membalas angka:\n1 — Penting / mendesak\n2 — Tinggalkan pesan\n3 — Sekadar info"
+	if _, fallbackErr := g.client.SendMessage(ctx, target, &waE2E.Message{Conversation: proto.String(fallback)}); fallbackErr != nil {
+		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: fmt.Sprintf("list send failed: %v; fallback send failed: %v", err, fallbackErr)})
+		return
+	}
+	writeJSON(w, http.StatusOK, response{OK: true, Status: "fallback_sent", Message: "list send failed; text fallback sent", Error: err.Error()})
+}
+
+func buildTestListMessage() *waE2E.Message {
+	listType := waE2E.ListMessage_SINGLE_SELECT
+	return &waE2E.Message{ListMessage: &waE2E.ListMessage{
+		Title:       proto.String("Pilih topik"),
+		Description: proto.String("Tes list message YogiWaGateway"),
+		ButtonText:  proto.String("Klik di sini"),
+		ListType:    &listType,
+		Sections: []*waE2E.ListMessage_Section{{
+			Title: proto.String("Auto-reply"),
+			Rows: []*waE2E.ListMessage_Row{
+				{Title: proto.String("Penting / mendesak"), Description: proto.String("Pesan perlu diperhatikan segera"), RowID: proto.String("priority_urgent")},
+				{Title: proto.String("Tinggalkan pesan"), Description: proto.String("Saya akan membaca saat sempat"), RowID: proto.String("leave_message")},
+				{Title: proto.String("Sekadar info"), Description: proto.String("Tidak perlu tindak lanjut khusus"), RowID: proto.String("just_info")},
+			},
+		}},
+	}}
 }
 
 func (g *gateway) groups(w http.ResponseWriter, r *http.Request) {

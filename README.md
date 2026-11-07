@@ -148,6 +148,16 @@ Jika JID sudah diketahui, verifikasi nama satu grup secara langsung tanpa memuat
 yogiwa group-info "6282153380827-1582008013@g.us"
 ```
 
+## Tes list message
+
+Kirim list contoh ke nomor yang kamu kontrol untuk memastikan tampilannya di WhatsApp. Ini tidak mengubah auto-reply:
+
+```bash
+yogiwa test-list 628123456789
+```
+
+Jika pengiriman list ditolak, gateway otomatis mencoba mengirim fallback teks dengan pilihan angka. Periksa chat penerima untuk melihat apakah list interaktif tampil atau fallback yang terkirim.
+
 Command mengembalikan nama dan JID grup tanpa membuat akun bergabung ulang. Jika invite link tidak tersedia, JID tetap bisa ditangkap dari log saat pesan berikutnya masuk ke grup.
 
 Privasi penonton mengikuti pengaturan Status WhatsApp akun. Untuk mematikan fitur tanpa menghapus konfigurasi, ubah `WAGW_AUTO_STATUS` menjadi `false`, lalu jalankan `yogiwa restart`.
