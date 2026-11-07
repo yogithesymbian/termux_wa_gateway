@@ -147,6 +147,7 @@ func main() {
 	mux.HandleFunc("POST /api/send", g.auth(g.send))
 	mux.HandleFunc("POST /api/test-list", g.auth(g.testList))
 	mux.HandleFunc("POST /api/test-quick-reply", g.auth(g.testQuickReply))
+	mux.HandleFunc("POST /api/test-ai", g.auth(g.testAIReply))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
 	mux.HandleFunc("POST /api/group-info", g.auth(g.groupInfo))
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))
@@ -394,7 +395,55 @@ func (g *gateway) testQuickReply(w http.ResponseWriter, r *http.Request) {
 	}
 	time.AfterFunc(10*time.Minute, func() { g.quickReplyTests.Delete(string(messageID)) })
 	log.Printf("quick-reply test accepted by WhatsApp: recipient=%s id=%s; server acceptance does not guarantee recipient rendering", target, messageID)
+	if saveErr := g.state.recordQuickReply(ctx, string(messageID), target.ToNonAD().String(), time.Now()); saveErr != nil {
+		log.Printf("save test quick-reply provenance failed: %v", saveErr)
+	}
 	writeJSON(w, http.StatusOK, response{OK: true, Status: "server_accepted", Message: "WhatsApp accepted the send request; check recipient display and delivery/read receipt", ID: string(messageID)})
+}
+
+func (g *gateway) testAIReply(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Message string `json:"message"`
+		Choice  string `json:"choice"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: err.Error()})
+		return
+	}
+	if len([]rune(req.Message)) > aiMaxInputRunes || (strings.TrimSpace(req.Message) == "" && req.Choice == "") {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "message is empty or too long"})
+		return
+	}
+	if req.Choice != "" && req.Choice != "priority_urgent" && req.Choice != "leave_message" {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "invalid choice"})
+		return
+	}
+	var fallback string
+	if req.Choice != "" {
+		fallback = buttonFallback(req.Choice, req.Message)
+	} else {
+		var quick bool
+		fallback, _, quick = autoReplyFor(req.Message)
+		if quick {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": "quick_reply", "message": "Sapaan ambigu: gateway akan mengirim tombol Penting / Mendesak dan Tinggalkan Pesan", "footer": strings.Trim(autoReplySignature, "_")})
+			return
+		}
+	}
+	reply, mode := fallback, "local_fallback"
+	if g.ai != nil && normalizeText(req.Message) != "ping" {
+		ctx, cancel := context.WithTimeout(r.Context(), autoReplyTimeout)
+		defer cancel()
+		allowed, err := g.state.claimAIRequest(ctx, time.Now(), g.ai.dailyLimit)
+		if err == nil && allowed {
+			draft, usage, err := g.ai.generateReply(ctx, req.Message, req.Choice)
+			if err != nil {
+				log.Printf("AI preview failed; using local reply: %v", err)
+			} else {
+				reply, mode = formatAIReply(draft, usage), "ai_reply"
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": mode, "reply": reply, "whatsapp_sent": false})
 }
 
 func buildAutoReplyQuickReplyMessage() *waE2E.Message {

@@ -67,8 +67,7 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	}
 
 	mode := "text"
-	// Only plain DM text reaches OpenAI. The existing local rules remain the
-	// fallback and quick-reply transport keeps its current behavior.
+	// Only plain DM text reaches OpenAI. The local rule is always the fallback.
 	if g.ai != nil && !useQuickReply && normalizeText(body) != "ping" {
 		if aiText := plainDMText(event.Message); aiText != "" {
 			if len([]rune(aiText)) <= aiMaxInputRunes {
@@ -76,19 +75,20 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 				if claimErr != nil {
 					log.Printf("AI daily budget read failed: %v", claimErr)
 				} else if allowed {
-					classification, classifyErr := g.ai.classify(ctx, aiText)
-					if classifyErr != nil {
-						log.Printf("AI classification failed; using local reply: %v", classifyErr)
+					draft, usage, generateErr := g.ai.generateReply(ctx, aiText, "")
+					if generateErr != nil {
+						log.Printf("AI reply failed; using local reply: %v", generateErr)
 					} else {
-						reply = aiReplyForIntent(classification.Intent) + classification.usageReceipt()
-						mode = "ai_template"
+						reply = formatAIReply(draft, usage)
+						mode = "ai_reply"
 					}
 				}
 			}
 		}
 	}
 	if useQuickReply {
-		_, err = g.sendQuickReply(ctx, event.Info.Chat)
+		messageID := g.client.GenerateMessageID()
+		_, err = g.sendQuickReplyWithID(ctx, event.Info.Chat, messageID)
 		if err != nil {
 			log.Printf("auto-reply quick reply to %s failed, sending text fallback: %v", event.Info.Chat, err)
 			_, err = g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{
@@ -97,6 +97,9 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 			mode = "text_fallback"
 		} else {
 			mode = "quick_reply"
+			if saveErr := g.state.recordQuickReply(ctx, string(messageID), event.Info.Chat.ToNonAD().String(), time.Now()); saveErr != nil {
+				log.Printf("save quick-reply provenance failed: %v", saveErr)
+			}
 		}
 	} else {
 		_, err = g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{
@@ -114,6 +117,28 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 }
 
 func (g *gateway) confirmQuickReplyChoice(event *events.Message, paramsJSON string) {
+	if event.Info.IsGroup || event.Info.Chat.IsBroadcastList() || event.Info.Chat.Server == types.NewsletterServer || event.Info.Chat.Server != types.DefaultUserServer {
+		return
+	}
+	quotedID := event.Message.GetInteractiveResponseMessage().GetContextInfo().GetStanzaID()
+	if quotedID == "" {
+		log.Printf("quick-reply response ignored: missing quoted message id chat=%s", event.Info.Chat)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), autoReplyTimeout)
+	defer cancel()
+	chat := event.Info.Chat.ToNonAD().String()
+	known, err := g.state.sentQuickReplyTo(ctx, quotedID, chat)
+	if err != nil || !known {
+		log.Printf("quick-reply response ignored: untracked message id chat=%s id=%s err=%v", chat, quotedID, err)
+		return
+	}
+	sender := event.Info.Sender.ToNonAD().String()
+	used, err := g.state.buttonFollowedUp(ctx, sender, time.Now())
+	if err != nil || used {
+		log.Printf("quick-reply response skipped: daily follow-up used=%v err=%v", used, err)
+		return
+	}
 	var choice struct {
 		ID          string `json:"id"`
 		DisplayText string `json:"display_text"`
@@ -122,22 +147,50 @@ func (g *gateway) confirmQuickReplyChoice(event *events.Message, paramsJSON stri
 		log.Printf("decode quick-reply response failed: %v", err)
 		return
 	}
-	var confirmation string
-	switch choice.ID {
-	case "priority_urgent":
-		confirmation = "Baik, pesanmu sudah kutandai penting. Silakan kirim detailnya di chat ini. Kalau benar-benar mendesak, coba telepon aku ya."
-	case "leave_message":
-		confirmation = "Silakan tuliskan detail pesanmu di chat ini. Nanti akan aku baca dan balas saat sempat ya."
-	default:
+	confirmation := buttonFallback(choice.ID, "")
+	if confirmation == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), autoReplyTimeout)
-	defer cancel()
+	if g.ai != nil {
+		allowed, claimErr := g.state.claimAIRequest(ctx, time.Now(), g.ai.dailyLimit)
+		if claimErr != nil {
+			log.Printf("AI daily budget read failed: %v", claimErr)
+		}
+		if claimErr == nil && allowed {
+			draft, usage, generateErr := g.ai.generateReply(ctx, "", choice.ID)
+			if generateErr != nil {
+				log.Printf("AI button reply failed; using local reply: %v", generateErr)
+			} else {
+				confirmation = formatAIReply(draft, usage)
+			}
+		}
+	}
 	if _, err := g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{Conversation: proto.String(confirmation)}); err != nil {
 		log.Printf("quick-reply confirmation to %s failed: %v", event.Info.Chat, err)
 		return
 	}
+	if err := g.state.markButtonFollowup(ctx, sender, time.Now()); err != nil {
+		log.Printf("save button follow-up state failed: %v", err)
+	}
 	log.Printf("quick-reply confirmation sent: chat=%s choice=%s", event.Info.Chat, choice.ID)
+}
+
+func buttonFallback(choice, details string) string {
+	knownDetails := strings.TrimSpace(details) != ""
+	switch choice {
+	case "priority_urgent":
+		if knownDetails {
+			return "Baik, pesan dan detail pentingmu sudah masuk. Kalau benar-benar mendesak, coba telepon aku ya.\n\n" + autoReplySignature
+		}
+		return "Baik, pesanmu sudah kutandai penting. Silakan kirim detailnya di chat ini. Kalau benar-benar mendesak, coba telepon aku ya.\n\n" + autoReplySignature
+	case "leave_message":
+		if knownDetails {
+			return "Detail pesanmu sudah masuk. Nanti akan aku baca dan balas saat sempat ya.\n\n" + autoReplySignature
+		}
+		return "Silakan tuliskan detail pesanmu di chat ini. Nanti akan aku baca dan balas saat sempat ya.\n\n" + autoReplySignature
+	default:
+		return ""
+	}
 }
 
 func (g *gateway) publishGroupImageStatus(event *events.Message) {

@@ -37,6 +37,17 @@ func openStateStore(ctx context.Context, path string) (*stateStore, error) {
 			local_day TEXT PRIMARY KEY,
 			request_count INTEGER NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS quick_reply_messages (
+			message_id TEXT PRIMARY KEY,
+			chat_jid TEXT NOT NULL,
+			created_at TEXT NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS button_followups (
+			sender TEXT NOT NULL,
+			local_day TEXT NOT NULL,
+			replied_at TEXT NOT NULL,
+			PRIMARY KEY (sender, local_day)
+		);
 	`)
 	if err != nil {
 		_ = db.Close()
@@ -111,6 +122,34 @@ func (s *stateStore) markReplied(ctx context.Context, sender string, at time.Tim
 		INSERT OR IGNORE INTO daily_replies (sender, local_day, replied_at)
 		VALUES (?, ?, ?)
 	`, sender, localDay(at), at.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+func (s *stateStore) recordQuickReply(ctx context.Context, id, chat string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO quick_reply_messages (message_id, chat_jid, created_at) VALUES (?, ?, ?)`, id, chat, at.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+func (s *stateStore) sentQuickReplyTo(ctx context.Context, id, chat string) (bool, error) {
+	var found int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM quick_reply_messages WHERE message_id = ? AND chat_jid = ?`, id, chat).Scan(&found)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *stateStore) buttonFollowedUp(ctx context.Context, sender string, at time.Time) (bool, error) {
+	var found int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM button_followups WHERE sender = ? AND local_day = ?`, sender, localDay(at)).Scan(&found)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *stateStore) markButtonFollowup(ctx context.Context, sender string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO button_followups (sender, local_day, replied_at) VALUES (?, ?, ?)`, sender, localDay(at), at.UTC().Format(time.RFC3339Nano))
 	return err
 }
 

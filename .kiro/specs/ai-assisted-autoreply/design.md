@@ -14,3 +14,16 @@ Cost assumption, checked 2026-11-07: OpenAI lists `gpt-6-luna` at $0.10 per 1M i
 For privacy, the Responses API stores response objects by default; explicitly set `store: false` in each request. Source: https://developers.openai.com/api/docs/guides/conversation-state
 
 Later change: `.kiro/specs/ai-reply-usage-receipt/` appends API token counts and an estimated request cost to successful AI template replies.
+
+The newer `.kiro/specs/ai-conversational-replies/` supersedes the classification-only initial reply when AI is enabled: it uses a bounded AI-written reply for detailed DM text and a verified button follow-up. This document records the earlier implementation for history.
+
+## Failure and rendering audit (2026-11-07)
+
+| Situation | Current behavior | Verification boundary |
+| --- | --- | --- |
+| AI disabled, missing key, daily cap, timeout, HTTP error, or invalid output | Keep the reply selected by `autoReplyFor`; no AI usage receipt. | Test locally with a failing API response and on Android with a separate sender. |
+| Ambiguous opening (`halo`, `mau tanya`) | Skip OpenAI; attempt Native Flow quick reply. On `SendMessage` error, send the local plain-text reply. | A successful send does not prove recipient rendering or button taps. |
+| WhatsApp text send fails or phone is offline | Log the error; do not write `daily_replies`. | A later incoming event may retry, but there is no durable outgoing queue or delivery guarantee. |
+| Quick reply accepted by server but invisible to recipient | No automatic text fallback because the gateway cannot observe rendering. | Test on the recipient's Android phone; WhatsApp Web already showed an unsupported message in prior testing. |
+
+Model decision: `gpt-6-luna` stays the default because the implemented task is a five-label classification with short input, not free-form answer generation. The current Responses API request uses the key scope already documented for the user. Revisit model quality after live Indonesian-message samples; pricing alone is insufficient. Sources: https://developers.openai.com/api/docs/guides/model-selection and https://developers.openai.com/api/docs/models/gpt-6-luna .

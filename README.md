@@ -110,7 +110,9 @@ Pencocokan mengabaikan kapitalisasi dan tanda baca serta dapat mengenali keyword
 
 ### AI opsional untuk pesan pribadi
 
-AI hanya membaca **teks pesan pribadi pertama yang memenuhi syarat pada hari itu**. AI memilih kategori pesan; kalimat balasan tetap berasal dari template di gateway. Pesan grup, gambar, caption media, riwayat chat, dan database WhatsApp tidak dikirim ke OpenAI. `ping` dan sapaan pendek yang memakai quick reply tetap melalui alur lama. Jika API gagal, gateway memakai balasan lokal. Batas awal: 20 panggilan AI per hari kalender Asia/Makassar, tersimpan di SQLite dan tidak reset saat restart.
+Saat aktif, AI menulis balasan singkat untuk **pesan pribadi teks yang jelas** dan untuk **satu klik tombol yang valid per orang per hari**. Sapaan pendek tetap memakai dua tombol tanpa memanggil AI pada balasan awal. Pesan grup, gambar, caption media, riwayat chat, dan database WhatsApp tidak dikirim ke OpenAI. Jika API gagal, gateway memakai balasan lokal. Batas awal: 20 panggilan AI per hari kalender Asia/Makassar, termasuk mode test; hitungan tersimpan di SQLite dan tidak reset saat restart.
+
+`gpt-6-luna` dipakai sebagai model awal karena biaya token rendah; kualitas kalimatnya perlu dicek pada pesan nyata. AI dibatasi agar tidak menjanjikan tindakan atau waktu balas atas namamu. Footer `Auto-reply dari Custom Android AI Server by YogiAW` dipasang gateway pada setiap balasan otomatis. Saat AI gagal, balasan lokal tetap dicoba tanpa catatan token/biaya. Saat WhatsApp atau jaringan putus, pengiriman teks juga bisa gagal: error tercatat di log dan penanda balasan harian tidak disimpan. Gateway tidak dapat menjamin pesan terkirim saat koneksi mati.
 
 Setelah memasang ZIP baru dengan `bash install.sh`, jalankan di **Termux biasa**:
 
@@ -141,17 +143,26 @@ yogiwa status
 yogiwa logs 30
 ```
 
-Cari log `AI classification enabled`; jika key belum bisa dibaca, log menjelaskan sebabnya dan balasan lokal tetap berjalan. **Tidak perlu `export` apa pun sebelum `bash install.sh`**, dan tidak perlu logout atau pairing ulang. Installer tidak menimpa `~/.wagw/config.env` yang sudah ada. Untuk mematikan AI, ubah `WAGW_AI_ENABLED` menjadi `false` lalu `yogiwa restart`. Model default `gpt-6-luna`; lihat [panduan API key dan izin](.kiro/specs/ai-assisted-autoreply/api-key-setup.md) sebelum mengaktifkan.
+Cari log `AI classification enabled`; ini berarti adapter AI siap dipakai, bukan bukti satu request sukses. Jika key belum bisa dibaca, log menjelaskan sebabnya dan balasan lokal tetap berjalan. **Tidak perlu `export` apa pun sebelum `bash install.sh`**, dan tidak perlu logout atau pairing ulang. Installer tidak menimpa `~/.wagw/config.env` yang sudah ada. Untuk mematikan AI, ubah `WAGW_AI_ENABLED` menjadi `false` lalu `yogiwa restart`. Model default `gpt-6-luna`; lihat [panduan API key dan izin](.kiro/specs/ai-assisted-autoreply/api-key-setup.md) sebelum mengaktifkan.
 
-Untuk tes, minta **nomor lain yang belum mendapat auto-reply hari ini** mengirim pesan teks yang jelas, misalnya “Besok jam berapa bisa telepon?”. Lihat `yogiwa logs 50`; baris `AI classified intent=...` berarti request AI berhasil, sedangkan `AI classification failed` berarti balasan lokal dipakai. Pesan `halo` saja mengikuti quick reply lama sehingga tidak memicu API AI. Respons WhatsApp di HP penerima tetap perlu dicek langsung.
+Tes draf tanpa mengirim WhatsApp atau memakai jatah balasan orang lain:
 
-Jika klasifikasi AI berhasil, penerima juga melihat ringkasan token dan estimasi biaya panggilan OpenAI tersebut, misalnya:
+```bash
+yogiwa test-ai "Besok jam berapa bisa telepon?"
+yogiwa test-ai "" urgent
+yogiwa test-ai "" message
+yogiwa test-ai "halo"
+```
+
+Output `mode: ai_reply` menunjukkan AI berhasil; `local_fallback` berarti template lokal dipakai; `quick_reply` untuk sapaan ambigu. Preview AI tetap memakai satu slot dari batas global 20 panggilan per hari. Untuk tes nyata, minta **nomor lain yang belum mendapat auto-reply hari ini** mengirim pesan teks jelas, lalu periksa `yogiwa logs 50` dan chat di HP penerima. Klik tombol diuji dengan `yogiwa test-quick-reply` di bawah; satu follow-up tombol per orang per hari tersimpan lintas restart.
+
+Jika balasan AI berhasil, penerima juga melihat ringkasan token dan estimasi biaya panggilan OpenAI tersebut, misalnya:
 
 ```text
 🤖 OpenAI gpt-6-luna: 300 masuk + 40 keluar = 340 token | estimasi US$0.0000500
 ```
 
-Angka diambil dari `usage` pada respons API; tarif Standard `gpt-6-luna` yang dipakai saat implementasi adalah US$0.10 per 1 juta token input biasa, US$0.01 input dari cache, US$0.125/US$0.25 untuk cache write 30 menit/12 jam, dan US$0.50 output. Ini **estimasi untuk satu request klasifikasi**, bukan tagihan final akun. Lihat [tarif resmi OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) dan dashboard Usage untuk angka penagihan. Jika model lain digunakan atau rincian tarif tidak dapat dipastikan, gateway menampilkan token tanpa angka USD. Balasan lokal dan quick reply tidak menampilkan estimasi palsu.
+Angka diambil dari `usage` pada respons API; tarif Standard `gpt-6-luna` yang dipakai saat implementasi adalah US$0.10 per 1 juta token input biasa, US$0.01 input dari cache, US$0.125/US$0.25 untuk cache write 30 menit/12 jam, dan US$0.50 output. Ini **estimasi untuk satu request AI**, bukan tagihan final akun. Lihat [tarif resmi OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) dan dashboard Usage untuk angka penagihan. Jika model lain digunakan atau rincian tarif tidak dapat dipastikan, gateway menampilkan token tanpa angka USD. Balasan lokal dan quick reply tidak menampilkan estimasi palsu.
 
 Untuk mengaktifkan fitur pada instalasi Android yang sudah menyimpan key dan `WAGW_AI_ENABLED="true"`, cukup ekstrak ZIP versi baru lalu jalankan `bash install.sh`; installer mempertahankan key, config, dan sesi WhatsApp. Penerima yang sudah mendapat balasan hari ini baru bisa melihat ringkasan pada balasan awal hari berikutnya.
 
@@ -227,10 +238,11 @@ Kirim tombol tes ke nomor yang kamu kontrol:
 
 ```bash
 yogiwa test-quick-reply 628123456789
-yogiwa logs 100 | grep -E "quick-reply test|quick-reply test receipt|interactive response received"
+yogiwa logs 100 | grep -E "quick-reply test|quick-reply response|quick-reply confirmation|interactive response received"
 ```
 
-Response `server_accepted` dan receipt hanya menunjukkan server atau perangkat menerima pesan; tetap cek apakah tombol terlihat di HP tester. Saat tombol ditap, gateway mencatat `interactive response received` lalu mengirim konfirmasi sesuai pilihan. Jika pengiriman quick-reply ditolak, pesan auto-reply teks biasa dikirim sebagai fallback.
+Response `server_accepted` dan receipt hanya menunjukkan server atau perangkat menerima pesan; tetap cek apakah tombol terlihat di HP tester. Saat tombol valid ditap, gateway mencatat `interactive response received` lalu mengirim satu follow-up per orang per hari: AI jika aktif dan tersedia, atau teks lokal jika gagal. Klik hanya diterima jika merujuk ID tombol yang sebelumnya dikirim gateway ke chat yang sama. Jika pengiriman quick-reply ditolak, pesan auto-reply teks biasa dikirim sebagai fallback.
+Jika WhatsApp menerima quick reply tetapi HP penerima tidak menampilkannya, fallback otomatis **tidak** terpicu karena gateway tidak mendapat sinyal kegagalan tampilan. Uji tombol dari HP penerima sebelum mengandalkannya; WhatsApp Web pernah menampilkan pesan yang tidak bisa dimuat.
 
 ## Development
 

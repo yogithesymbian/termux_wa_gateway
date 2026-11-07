@@ -12,7 +12,12 @@ Status: implemented in source; live OpenAI and recipient-device acceptance remai
 - THE integration SHALL bound input length, output length, timeout, concurrency, and calls per day. It SHALL omit raw message text, API keys, and AI response bodies from routine logs.
 - THE API key SHALL be loaded from a private Termux file outside Git. A missing key while AI is enabled SHALL produce a clear diagnostic and use rule-based fallback.
 - THE selected model SHALL be configurable; start evaluation with `gpt-6-luna` if available to the project. Model access and pricing must be rechecked before the user's live rollout.
+- A successful OpenAI request SHALL only select a local template; it SHALL NOT make the model generate arbitrary WhatsApp reply text. Quick replies for ambiguous openings SHALL bypass OpenAI. A failed OpenAI request SHALL keep the already selected local reply without a usage receipt.
+- A quick-reply send error SHALL trigger its existing plain-text fallback. Server acceptance or a delivery receipt SHALL NOT be interpreted as proof that the recipient can see or tap the buttons; that case requires recipient-device verification.
+- WhatsApp disconnection or an unsuccessful text send SHALL be logged and SHALL NOT mark the sender as replied for the day. The gateway cannot guarantee delivery while WhatsApp or the phone network is unavailable.
 
 ## Product decision
 
 Version 1 uses **classification plus bounded local templates**. Free-form AI wording requires its own future spec and evaluation.
+
+`gpt-6-luna` is a deliberate default for this narrow intent classification, not a claim that it is the best model for free-form conversation. OpenAI describes Luna for scoped tasks and frequent automation; compare actual intent quality on real Indonesian messages before changing the default. The existing API key permissions cover Responses; changing to another endpoint is a separate integration change.
