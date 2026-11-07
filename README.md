@@ -4,6 +4,8 @@ Gateway WhatsApp ringan untuk Termux tanpa root, Chromium, Docker, atau proot. G
 
 Command utama adalah `yogiwa`. Alias lama `wagw` tetap tersedia untuk kompatibilitas.
 
+Untuk mengembangkan fitur tanpa mengubah alur yang sudah berjalan, mulai dari [baseline spec](.kiro/specs/gateway-baseline/requirements.md), [desain runtime](.kiro/specs/gateway-baseline/design.md), dan [panduan perubahan](.kiro/steering/workflow.md). Setiap fitur atau perbaikan berikutnya mendapat spec tersendiri.
+
 > Proyek ini tidak berafiliasi dengan WhatsApp atau Meta. Gunakan nomor testing lebih dahulu; integrasi tidak resmi selalu memiliki risiko perubahan protokol atau pembatasan akun.
 
 ## Install dari ZIP di Android
@@ -88,7 +90,7 @@ yogiwa logout
 
 ## Auto-reply
 
-Gateway memproses pesan pribadi masuk melalui satu worker queue agar balasan tetap berurutan dan beban tetap ringan. Pesan dari akun sendiri, grup, broadcast, newsletter, dan media tanpa caption diabaikan secara default.
+Gateway memproses pesan pribadi masuk melalui satu worker queue agar balasan tetap berurutan dan beban tetap ringan. Pesan dari akun sendiri, grup, broadcast, dan newsletter diabaikan untuk auto-reply DM. Saat ini media pribadi tanpa caption masih bisa mendapat balasan default; perilaku ini dicatat sebagai gap di baseline spec.
 
 Setiap pengirim hanya mendapat satu auto-reply per hari berdasarkan zona waktu Asia/Makassar. State tersimpan permanen di `~/.wagw/state.db`, sehingga restart gateway tidak mereset batas harian. Redis tidak diperlukan.
 
@@ -102,7 +104,7 @@ Vibe balasan dibuat untuk akun pribadi, bukan customer-service bot. Rule bawaan:
 - `nama saya <nama>` → sapaan menggunakan nama
 - Pesan lain → personal away-message umum
 
-Pencocokan mengabaikan kapitalisasi dan tanda baca serta dapat mengenali keyword di dalam kalimat. Tambahkan atau ubah kamus di fungsi `autoReplyFor` pada `cmd/wagwd/autoreply.go`, kemudian jalankan kembali `bash install.sh` untuk rebuild dan restart gateway. Pesan yang tidak cocok dengan rule tidak akan dibalas.
+Pencocokan mengabaikan kapitalisasi dan tanda baca serta dapat mengenali keyword di dalam kalimat. Sapaan singkat atau pesan ambigu bisa mendapat quick reply; pesan yang sudah cukup jelas mendapat teks biasa. Jika tidak ada rule khusus yang cocok, gateway memakai pesan default. Sebelum mengubah kamus di `autoReplyFor` pada `cmd/wagwd/autoreply.go`, buat spec perubahan, lalu jalankan kembali `bash install.sh` untuk build dan restart gateway.
 
 ## Konfigurasi
 
