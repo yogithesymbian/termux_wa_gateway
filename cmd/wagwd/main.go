@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -20,6 +23,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"go.mau.fi/whatsmeow"
+	waBinary "go.mau.fi/whatsmeow/binary"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	waStore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -31,16 +35,17 @@ import (
 var nonDigits = regexp.MustCompile(`\D`)
 
 type gateway struct {
-	client         *whatsmeow.Client
-	state          *stateStore
-	token          string
-	ready          chan struct{}
-	incoming       chan *events.Message
-	autoStatus     bool
-	statusGroupJID types.JID
-	statusCaption  string
-	paired         atomic.Bool
-	online         atomic.Bool
+	client          *whatsmeow.Client
+	state           *stateStore
+	token           string
+	ready           chan struct{}
+	incoming        chan *events.Message
+	autoStatus      bool
+	statusGroupJID  types.JID
+	statusCaption   string
+	quickReplyTests sync.Map
+	paired          atomic.Bool
+	online          atomic.Bool
 }
 
 type response struct {
@@ -141,6 +146,7 @@ func main() {
 	mux.HandleFunc("POST /api/pair", g.auth(g.pair))
 	mux.HandleFunc("POST /api/send", g.auth(g.send))
 	mux.HandleFunc("POST /api/test-list", g.auth(g.testList))
+	mux.HandleFunc("POST /api/test-quick-reply", g.auth(g.testQuickReply))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
 	mux.HandleFunc("POST /api/group-info", g.auth(g.groupInfo))
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))
@@ -176,6 +182,15 @@ func (g *gateway) handleEvent(evt any) {
 	case *events.LoggedOut:
 		g.online.Store(false)
 		g.paired.Store(false)
+	case *events.Receipt:
+		for _, messageID := range event.MessageIDs {
+			if target, ok := g.quickReplyTests.Load(string(messageID)); ok {
+				log.Printf("quick-reply test receipt: id=%s recipient=%s type=%s", messageID, target, event.Type)
+				if event.Type == types.ReceiptTypeRead {
+					g.quickReplyTests.Delete(string(messageID))
+				}
+			}
+		}
 	case *events.Message:
 		select {
 		case g.incoming <- event:
@@ -303,6 +318,106 @@ func (g *gateway) testList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, response{OK: true, Status: "fallback_sent", Message: "list send failed; text fallback sent", Error: err.Error()})
+}
+
+func (g *gateway) testQuickReply(w http.ResponseWriter, r *http.Request) {
+	if !g.online.Load() || g.client.Store.ID == nil {
+		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "WhatsApp is not connected"})
+		return
+	}
+	var req struct {
+		Phone string `json:"phone"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: err.Error()})
+		return
+	}
+	phone := nonDigits.ReplaceAllString(req.Phone, "")
+	if len(phone) < 7 || strings.HasPrefix(phone, "0") {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "use international format, e.g. 628123456789"})
+		return
+	}
+	target := types.NewJID(phone, types.DefaultUserServer)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	messageID := g.client.GenerateMessageID()
+	bizNodes, err := quickReplyBizNodes()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, response{OK: false, Error: "generate quick-reply metadata: " + err.Error()})
+		return
+	}
+	g.quickReplyTests.Store(string(messageID), target.String())
+	_, err = g.client.SendMessage(ctx, target, buildTestQuickReplyMessage(), whatsmeow.SendRequestExtra{
+		ID:              messageID,
+		AdditionalNodes: &bizNodes,
+	})
+	if err != nil {
+		g.quickReplyTests.Delete(string(messageID))
+		log.Printf("test quick-reply send to %s failed: %v", target, err)
+		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
+		return
+	}
+	time.AfterFunc(10*time.Minute, func() { g.quickReplyTests.Delete(string(messageID)) })
+	log.Printf("quick-reply test accepted by WhatsApp: recipient=%s id=%s; server acceptance does not guarantee recipient rendering", target, messageID)
+	writeJSON(w, http.StatusOK, response{OK: true, Status: "server_accepted", Message: "WhatsApp accepted the send request; check recipient display and delivery/read receipt", ID: string(messageID)})
+}
+
+func buildTestQuickReplyMessage() *waE2E.Message {
+	params := func(label, id string) string {
+		encoded, _ := json.Marshal(map[string]string{"display_text": label, "id": id})
+		return string(encoded)
+	}
+	version := int32(3)
+	return &waE2E.Message{
+		InteractiveMessage: &waE2E.InteractiveMessage{
+			Header: &waE2E.InteractiveMessage_Header{Title: proto.String("Tes quick reply")},
+			Body:   &waE2E.InteractiveMessage_Body{Text: proto.String("Pilih salah satu untuk mengetes tombol YogiWaGateway.")},
+			Footer: &waE2E.InteractiveMessage_Footer{Text: proto.String("Eksperimen whatsmeow")},
+			InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{
+				NativeFlowMessage: &waE2E.InteractiveMessage_NativeFlowMessage{
+					MessageVersion: &version,
+					Buttons: []*waE2E.InteractiveMessage_NativeFlowMessage_NativeFlowButton{
+						{Name: proto.String("quick_reply"), ButtonParamsJSON: proto.String(params("Penting", "priority_urgent"))},
+						{Name: proto.String("quick_reply"), ButtonParamsJSON: proto.String(params("Tinggalkan pesan", "leave_message"))},
+					},
+				},
+			},
+		},
+	}
+}
+
+func quickReplyBizNodes() ([]waBinary.Node, error) {
+	decisionID := make([]byte, 20)
+	if _, err := rand.Read(decisionID); err != nil {
+		return nil, err
+	}
+	nodes := []waBinary.Node{{
+		Tag: "biz",
+		Attrs: waBinary.Attrs{
+			"actual_actors":   "2",
+			"host_storage":    "2",
+			"privacy_mode_ts": time.Now().Unix(),
+		},
+		Content: []waBinary.Node{
+			{
+				Tag:   "interactive",
+				Attrs: waBinary.Attrs{"type": "native_flow", "v": "1"},
+				Content: []waBinary.Node{{
+					Tag:   "native_flow",
+					Attrs: waBinary.Attrs{"v": "9", "name": "mixed"},
+				}},
+			},
+			{
+				Tag:   "quality_control",
+				Attrs: waBinary.Attrs{"decision_id": hex.EncodeToString(decisionID), "source_type": "third_party"},
+				Content: []waBinary.Node{{
+					Tag:   "decision_source",
+					Attrs: waBinary.Attrs{"value": "df"},
+				}},
+			},
+		},
+	}}
+	return nodes, nil
 }
 
 func buildTestListMessage() *waE2E.Message {

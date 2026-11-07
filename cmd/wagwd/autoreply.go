@@ -29,6 +29,10 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	if event == nil || event.Message == nil || event.Info.IsFromMe {
 		return
 	}
+	if response := event.Message.GetInteractiveResponseMessage().GetNativeFlowResponseMessage(); response != nil {
+		log.Printf("interactive response received: chat=%s sender=%s name=%s params=%s", event.Info.Chat, event.Info.Sender, response.GetName(), response.GetParamsJSON())
+		return
+	}
 	if event.Info.IsGroup {
 		if event.Message.GetImageMessage() != nil {
 			log.Printf("group image observed: group=%s message=%s sender=%s", event.Info.Chat, event.Info.ID, event.Info.Sender)

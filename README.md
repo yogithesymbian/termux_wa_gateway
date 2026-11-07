@@ -126,6 +126,8 @@ export WAGW_STATUS_CAPTION="automation post story by YogiWaGateway"
 
 Setelah `WAGW_AUTO_STATUS` diubah menjadi `true`, gambar baru dari grup yang JID-nya dikunci akan otomatis diteruskan ke WhatsApp Status. Pesan history, gambar dari grup lain, dan message ID yang pernah diproses akan diabaikan. Deduplikasi tersimpan di SQLite sehingga tetap berlaku setelah restart.
 
+Privasi penonton mengikuti pengaturan Status WhatsApp akun. Untuk mematikan fitur tanpa menghapus konfigurasi, ubah `WAGW_AUTO_STATUS` menjadi `false`, lalu jalankan `yogiwa restart`.
+
 ```bash
 yogiwa logs | grep "group image observed"
 ```
@@ -142,13 +144,17 @@ Untuk akun dengan sangat banyak grup, query seluruh grup dapat timeout. Gunakan 
 yogiwa group-link "https://chat.whatsapp.com/KODE_INVITE"
 ```
 
+Command mengembalikan nama dan JID grup tanpa membuat akun bergabung ulang. Jika invite link tidak tersedia, JID tetap bisa ditangkap dari log saat pesan berikutnya masuk ke grup.
+
 Jika JID sudah diketahui, verifikasi nama satu grup secara langsung tanpa memuat seluruh daftar:
 
 ```bash
 yogiwa group-info "6282153380827-1582008013@g.us"
 ```
 
-## Tes list message
+## Tes pesan interaktif
+
+### List message
 
 Kirim list contoh ke nomor yang kamu kontrol untuk memastikan tampilannya di WhatsApp. Ini tidak mengubah auto-reply:
 
@@ -158,9 +164,16 @@ yogiwa test-list 628123456789
 
 Jika pengiriman list ditolak, gateway otomatis mencoba mengirim fallback teks dengan pilihan angka. Periksa chat penerima untuk melihat apakah list interaktif tampil atau fallback yang terkirim.
 
-Command mengembalikan nama dan JID grup tanpa membuat akun bergabung ulang. Jika invite link tidak tersedia, JID tetap bisa ditangkap dari log saat pesan berikutnya masuk ke grup.
+### Quick-reply Native Flow
 
-Privasi penonton mengikuti pengaturan Status WhatsApp akun. Untuk mematikan fitur tanpa menghapus konfigurasi, ubah `WAGW_AUTO_STATUS` menjadi `false`, lalu jalankan `yogiwa restart`.
+Kirim tombol tes ke nomor yang kamu kontrol:
+
+```bash
+yogiwa test-quick-reply 628123456789
+yogiwa logs 100 | grep -E "quick-reply test|quick-reply test receipt|interactive response received"
+```
+
+Response `server_accepted` dan receipt hanya menunjukkan server menerima atau perangkat menerima pesan; tetap cek apakah tombol terlihat di HP tester. Jika tombol ditap, pilihan yang diterima gateway akan tercatat sebagai `interactive response received`.
 
 ## Development
 
