@@ -2,7 +2,7 @@
 
 Status: reverse-engineered snapshot of the implementation at `f73de4c`. Acceptance criteria below describe behavior to preserve when evolving this project. The final section records observed limitations that are **not** accepted as completed requirements.
 
-Later changes: `.kiro/specs/auto-reply-signature/` updates the visible R5 signature; `.kiro/specs/ai-assisted-autoreply/` adds optional intent classification to R5. This file remains a snapshot of the earlier baseline.
+Later changes: `.kiro/specs/auto-reply-signature/` updates the visible R5 signature; `.kiro/specs/ai-assisted-autoreply/` adds optional intent classification to R5; `.kiro/specs/ai-reply-usage-receipt/` adds a per-request token and cost estimate to successful AI replies. This file remains a snapshot of the earlier baseline.
 
 ## R1. Installation and runtime
 

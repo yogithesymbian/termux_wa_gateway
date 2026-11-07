@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +21,7 @@ func TestAIClassifierRequestAndFallbackErrors(t *testing.T) {
 		var body struct {
 			Model           string `json:"model"`
 			Store           bool   `json:"store"`
+			ServiceTier     string `json:"service_tier"`
 			MaxOutputTokens int    `json:"max_output_tokens"`
 			Input           []struct {
 				Role    string `json:"role"`
@@ -29,23 +31,59 @@ func TestAIClassifierRequestAndFallbackErrors(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if body.Model != "gpt-6-luna" || body.Store || body.MaxOutputTokens > 80 || len(body.Input) != 2 || body.Input[1].Content != "Dokter bisa hari ini?" {
+		if body.Model != "gpt-6-luna" || body.Store || body.ServiceTier != "default" || body.MaxOutputTokens > 80 || len(body.Input) != 2 || body.Input[1].Content != "Dokter bisa hari ini?" {
 			t.Errorf("unexpected AI request: %+v", body)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"completed","output":[{"content":[{"type":"output_text","text":"{\"intent\":\"question\"}"}]}],"usage":{"input_tokens":42,"output_tokens":8}}`))
+		_, _ = w.Write([]byte(`{"status":"completed","model":"gpt-6-luna","service_tier":"default","output":[{"content":[{"type":"output_text","text":"{\"intent\":\"question\"}"}]}],"usage":{"input_tokens":42,"output_tokens":8,"total_tokens":50,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0}}}`))
 	}))
 	defer server.Close()
 	classifier := &aiClassifier{key: "test-key", model: "gpt-6-luna", endpoint: server.URL, client: server.Client()}
-	intent, err := classifier.classify(context.Background(), "Dokter bisa hari ini?")
-	if err != nil || intent != "question" {
-		t.Fatalf("classification = %q, %v; want question", intent, err)
+	classification, err := classifier.classify(context.Background(), "Dokter bisa hari ini?")
+	if err != nil || classification.Intent != "question" {
+		t.Fatalf("classification = %+v, %v; want question", classification, err)
 	}
-	if got := aiReplyForIntent(intent); !strings.Contains(got, "Pertanyaan dan detail pesanmu") {
+	if got := aiReplyForIntent(classification.Intent); !strings.Contains(got, "Pertanyaan dan detail pesanmu") {
 		t.Fatalf("unexpected local template: %q", got)
+	}
+	if got := classification.usageReceipt(); !strings.Contains(got, "42 masuk + 8 keluar = 50 token") || !strings.Contains(got, "estimasi US$0.0000082") {
+		t.Fatalf("unexpected usage receipt: %q", got)
 	}
 	if _, err := classifier.classify(context.Background(), strings.Repeat("x", aiMaxInputRunes+1)); err == nil {
 		t.Fatal("oversized text should not call API")
+	}
+}
+
+func TestAICostWithCacheAndUnknownPricing(t *testing.T) {
+	usage := &aiTokenUsage{InputTokens: 300, OutputTokens: 40, TotalTokens: 340}
+	usage.InputTokensDetails.CachedTokens = 100
+	usage.InputTokensDetails.CacheWriteTokens = 70
+	usage.InputTokensDetails.CacheWriteTokensDetails = &struct {
+		TTL30mTokens int `json:"ttl_30m_tokens"`
+		TTL12hTokens int `json:"ttl_12h_tokens"`
+	}{TTL30mTokens: 50, TTL12hTokens: 20}
+	result := aiClassification{Intent: "question", Model: "gpt-6-luna", ServiceTier: "default", Usage: usage}
+	cost, ok := result.estimatedCostUSD()
+	if !ok || math.Abs(cost-0.00004525) > 0.000000001 {
+		t.Fatalf("cached cost = %.9f, %v; want 0.00004525", cost, ok)
+	}
+	result.ServiceTier = "priority"
+	if _, ok := result.estimatedCostUSD(); ok {
+		t.Fatal("non-Standard tier must not use Standard pricing")
+	}
+	result.ServiceTier = "default"
+	result.Model = "custom-model"
+	if _, ok := result.estimatedCostUSD(); ok || !strings.Contains(result.usageReceipt(), "cek dashboard OpenAI") {
+		t.Fatal("unknown model must not show a dollar estimate")
+	}
+	result.Model = "gpt-6-luna"
+	usage.InputTokensDetails.CacheWriteTokensDetails = nil
+	if _, ok := result.estimatedCostUSD(); ok {
+		t.Fatal("missing cache-write breakdown must not invent a cost")
+	}
+	result.Usage = nil
+	if result.usageReceipt() != "" {
+		t.Fatal("missing usage must not show a receipt")
 	}
 }
 

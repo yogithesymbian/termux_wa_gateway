@@ -145,6 +145,16 @@ Cari log `AI classification enabled`; jika key belum bisa dibaca, log menjelaska
 
 Untuk tes, minta **nomor lain yang belum mendapat auto-reply hari ini** mengirim pesan teks yang jelas, misalnya “Besok jam berapa bisa telepon?”. Lihat `yogiwa logs 50`; baris `AI classified intent=...` berarti request AI berhasil, sedangkan `AI classification failed` berarti balasan lokal dipakai. Pesan `halo` saja mengikuti quick reply lama sehingga tidak memicu API AI. Respons WhatsApp di HP penerima tetap perlu dicek langsung.
 
+Jika klasifikasi AI berhasil, penerima juga melihat ringkasan token dan estimasi biaya panggilan OpenAI tersebut, misalnya:
+
+```text
+🤖 OpenAI gpt-6-luna: 300 masuk + 40 keluar = 340 token | estimasi US$0.0000500
+```
+
+Angka diambil dari `usage` pada respons API; tarif Standard `gpt-6-luna` yang dipakai saat implementasi adalah US$0.10 per 1 juta token input biasa, US$0.01 input dari cache, US$0.125/US$0.25 untuk cache write 30 menit/12 jam, dan US$0.50 output. Ini **estimasi untuk satu request klasifikasi**, bukan tagihan final akun. Lihat [tarif resmi OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) dan dashboard Usage untuk angka penagihan. Jika model lain digunakan atau rincian tarif tidak dapat dipastikan, gateway menampilkan token tanpa angka USD. Balasan lokal dan quick reply tidak menampilkan estimasi palsu.
+
+Untuk mengaktifkan fitur pada instalasi Android yang sudah menyimpan key dan `WAGW_AI_ENABLED="true"`, cukup ekstrak ZIP versi baru lalu jalankan `bash install.sh`; installer mempertahankan key, config, dan sesi WhatsApp. Penerima yang sudah mendapat balasan hari ini baru bisa melihat ringkasan pada balasan awal hari berikutnya.
+
 ## Konfigurasi
 
 Konfigurasi lokal tersimpan di `~/.wagw/config.env` dan tidak tertimpa saat update:

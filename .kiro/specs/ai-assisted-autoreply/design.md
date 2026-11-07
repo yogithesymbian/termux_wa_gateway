@@ -12,3 +12,5 @@ Deployment: install the new ZIP first, run `yogiwa ai-key`, edit `~/.wagw/config
 Cost assumption, checked 2026-11-07: OpenAI lists `gpt-6-luna` at $0.10 per 1M input tokens and $0.50 per 1M output tokens on Standard processing. At 300 input + 80 output tokens, that is about $0.00007 per AI call before cache effects and other charges; actual usage must be measured. Source: https://developers.openai.com/api/docs/models/gpt-6-luna
 
 For privacy, the Responses API stores response objects by default; explicitly set `store: false` in each request. Source: https://developers.openai.com/api/docs/guides/conversation-state
+
+Later change: `.kiro/specs/ai-reply-usage-receipt/` appends API token counts and an estimated request cost to successful AI template replies.

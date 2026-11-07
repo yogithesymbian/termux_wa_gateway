@@ -72,29 +72,50 @@ func boundedAIInt(name string, fallback, minimum, maximum int) int {
 }
 
 type aiClassificationResponse struct {
-	Status string `json:"status"`
-	Output []struct {
+	Status      string `json:"status"`
+	Model       string `json:"model"`
+	ServiceTier string `json:"service_tier"`
+	Output      []struct {
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"output"`
-	Usage struct {
-		InputTokens  int `json:"input_tokens"`
-		OutputTokens int `json:"output_tokens"`
-	} `json:"usage"`
+	Usage *aiTokenUsage `json:"usage"`
+}
+
+type aiTokenUsage struct {
+	InputTokens        int `json:"input_tokens"`
+	OutputTokens       int `json:"output_tokens"`
+	TotalTokens        int `json:"total_tokens"`
+	InputTokensDetails struct {
+		CachedTokens            int `json:"cached_tokens"`
+		CacheWriteTokens        int `json:"cache_write_tokens"`
+		CacheWriteTokensDetails *struct {
+			TTL30mTokens int `json:"ttl_30m_tokens"`
+			TTL12hTokens int `json:"ttl_12h_tokens"`
+		} `json:"cache_write_tokens_details"`
+	} `json:"input_tokens_details"`
+}
+
+type aiClassification struct {
+	Intent      string
+	Model       string
+	ServiceTier string
+	Usage       *aiTokenUsage
 }
 
 // classify asks for one bounded intent, never arbitrary text to send. The
 // incoming message is placed in a user item, below the fixed instruction.
-func (a *aiClassifier) classify(ctx context.Context, message string) (string, error) {
+func (a *aiClassifier) classify(ctx context.Context, message string) (aiClassification, error) {
 	message = strings.TrimSpace(message)
 	if message == "" || utf8.RuneCountInString(message) > aiMaxInputRunes {
-		return "", errors.New("AI input is empty or too long")
+		return aiClassification{}, errors.New("AI input is empty or too long")
 	}
 	requestBody := map[string]any{
 		"model":             a.model,
 		"store":             false,
+		"service_tier":      "default",
 		"reasoning":         map[string]any{"effort": "none"},
 		"max_output_tokens": 80,
 		"input": []map[string]string{
@@ -112,30 +133,30 @@ func (a *aiClassifier) classify(ctx context.Context, message string) (string, er
 	}
 	encoded, err := json.Marshal(requestBody)
 	if err != nil {
-		return "", err
+		return aiClassification{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint, bytes.NewReader(encoded))
 	if err != nil {
-		return "", err
+		return aiClassification{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+a.key)
 	req.Header.Set("Content-Type", "application/json")
 	started := time.Now()
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("request failed: %w", err)
+		return aiClassification{}, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("API HTTP %d", resp.StatusCode)
+		return aiClassification{}, fmt.Errorf("API HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024+1))
 	if err != nil || len(data) > 64*1024 {
-		return "", errors.New("invalid AI response size")
+		return aiClassification{}, errors.New("invalid AI response size")
 	}
 	var result aiClassificationResponse
 	if err := json.Unmarshal(data, &result); err != nil || result.Status != "completed" {
-		return "", errors.New("AI response incomplete or invalid")
+		return aiClassification{}, errors.New("AI response incomplete or invalid")
 	}
 	for _, output := range result.Output {
 		for _, content := range output.Content {
@@ -146,18 +167,73 @@ func (a *aiClassifier) classify(ctx context.Context, message string) (string, er
 				Intent string `json:"intent"`
 			}
 			if err := json.Unmarshal([]byte(content.Text), &parsed); err != nil {
-				return "", errors.New("invalid AI intent JSON")
+				return aiClassification{}, errors.New("invalid AI intent JSON")
 			}
 			switch parsed.Intent {
 			case "urgent", "question", "thanks", "greeting", "other":
-				log.Printf("AI classified intent=%s latency_ms=%d input_tokens=%d output_tokens=%d", parsed.Intent, time.Since(started).Milliseconds(), result.Usage.InputTokens, result.Usage.OutputTokens)
-				return parsed.Intent, nil
+				model := result.Model
+				if model == "" {
+					model = a.model
+				}
+				classification := aiClassification{Intent: parsed.Intent, Model: model, ServiceTier: result.ServiceTier, Usage: result.Usage}
+				if result.Usage != nil {
+					log.Printf("AI classified intent=%s latency_ms=%d input_tokens=%d output_tokens=%d", parsed.Intent, time.Since(started).Milliseconds(), result.Usage.InputTokens, result.Usage.OutputTokens)
+				} else {
+					log.Printf("AI classified intent=%s latency_ms=%d usage=unavailable", parsed.Intent, time.Since(started).Milliseconds())
+				}
+				return classification, nil
 			default:
-				return "", errors.New("unknown AI intent")
+				return aiClassification{}, errors.New("unknown AI intent")
 			}
 		}
 	}
-	return "", errors.New("AI response has no text")
+	return aiClassification{}, errors.New("AI response has no text")
+}
+
+// usageReceipt is an estimate for this OpenAI classification request only.
+// An unknown model or processing tier still shows token counts, without a
+// dollar value that could misrepresent the user's actual bill.
+func (result aiClassification) usageReceipt() string {
+	usage := result.Usage
+	if usage == nil || usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.InputTokens+usage.OutputTokens == 0 {
+		return ""
+	}
+	total := usage.InputTokens + usage.OutputTokens
+	line := fmt.Sprintf("🤖 OpenAI %s: %d masuk + %d keluar = %d token", result.Model, usage.InputTokens, usage.OutputTokens, total)
+	if cost, ok := result.estimatedCostUSD(); ok {
+		line += fmt.Sprintf(" | estimasi US$%.7f", cost)
+	} else {
+		line += " | biaya: cek dashboard OpenAI"
+	}
+	return "\n\n_" + line + "_"
+}
+
+func (result aiClassification) estimatedCostUSD() (float64, bool) {
+	usage := result.Usage
+	if result.Model != "gpt-6-luna" || (result.ServiceTier != "" && result.ServiceTier != "default") || usage == nil {
+		return 0, false
+	}
+	if usage.InputTokens < 0 || usage.OutputTokens < 0 || (usage.TotalTokens != 0 && usage.TotalTokens != usage.InputTokens+usage.OutputTokens) {
+		return 0, false
+	}
+	details := usage.InputTokensDetails
+	if details.CachedTokens < 0 || details.CacheWriteTokens < 0 || details.CachedTokens+details.CacheWriteTokens > usage.InputTokens {
+		return 0, false
+	}
+	write30, write12 := 0, 0
+	if details.CacheWriteTokens > 0 {
+		if details.CacheWriteTokensDetails == nil {
+			return 0, false
+		}
+		write30 = details.CacheWriteTokensDetails.TTL30mTokens
+		write12 = details.CacheWriteTokensDetails.TTL12hTokens
+		if write30 < 0 || write12 < 0 || write30+write12 != details.CacheWriteTokens {
+			return 0, false
+		}
+	}
+	uncached := usage.InputTokens - details.CachedTokens - details.CacheWriteTokens
+	perMillion := float64(uncached)*0.10 + float64(details.CachedTokens)*0.01 + float64(write30)*0.125 + float64(write12)*0.25 + float64(usage.OutputTokens)*0.50
+	return perMillion / 1_000_000, true
 }
 
 func aiReplyForIntent(intent string) string {

@@ -76,11 +76,11 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 				if claimErr != nil {
 					log.Printf("AI daily budget read failed: %v", claimErr)
 				} else if allowed {
-					intent, classifyErr := g.ai.classify(ctx, aiText)
+					classification, classifyErr := g.ai.classify(ctx, aiText)
 					if classifyErr != nil {
 						log.Printf("AI classification failed; using local reply: %v", classifyErr)
 					} else {
-						reply = aiReplyForIntent(intent)
+						reply = aiReplyForIntent(classification.Intent) + classification.usageReceipt()
 						mode = "ai_template"
 					}
 				}
