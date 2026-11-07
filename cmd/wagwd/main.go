@@ -353,8 +353,13 @@ func (g *gateway) testQuickReply(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		g.quickReplyTests.Delete(string(messageID))
-		log.Printf("test quick-reply send to %s failed: %v", target, err)
-		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
+		log.Printf("test quick-reply send to %s failed, sending text fallback: %v", target, err)
+		fallbackResp, fallbackErr := g.client.SendMessage(ctx, target, &waE2E.Message{Conversation: proto.String(defaultAutoReplyMessage)})
+		if fallbackErr != nil {
+			writeJSON(w, http.StatusBadGateway, response{OK: false, Error: fmt.Sprintf("quick-reply send failed: %v; fallback send failed: %v", err, fallbackErr)})
+			return
+		}
+		writeJSON(w, http.StatusOK, response{OK: true, Status: "fallback_sent", Message: "quick-reply failed; regular auto-reply sent", ID: string(fallbackResp.ID), Error: err.Error()})
 		return
 	}
 	time.AfterFunc(10*time.Minute, func() { g.quickReplyTests.Delete(string(messageID)) })
@@ -370,15 +375,15 @@ func buildTestQuickReplyMessage() *waE2E.Message {
 	version := int32(3)
 	return &waE2E.Message{
 		InteractiveMessage: &waE2E.InteractiveMessage{
-			Header: &waE2E.InteractiveMessage_Header{Title: proto.String("Tes quick reply")},
-			Body:   &waE2E.InteractiveMessage_Body{Text: proto.String("Pilih salah satu untuk mengetes tombol YogiWaGateway.")},
-			Footer: &waE2E.InteractiveMessage_Footer{Text: proto.String("Eksperimen whatsmeow")},
+			Header: &waE2E.InteractiveMessage_Header{Title: proto.String("Halo 👋")},
+			Body:   &waE2E.InteractiveMessage_Body{Text: proto.String("Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang. Pilih salah satu opsi berikut:")},
+			Footer: &waE2E.InteractiveMessage_Footer{Text: proto.String("Auto-reply dari YogiWaGateway Server")},
 			InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{
 				NativeFlowMessage: &waE2E.InteractiveMessage_NativeFlowMessage{
 					MessageVersion: &version,
 					Buttons: []*waE2E.InteractiveMessage_NativeFlowMessage_NativeFlowButton{
-						{Name: proto.String("quick_reply"), ButtonParamsJSON: proto.String(params("Penting", "priority_urgent"))},
-						{Name: proto.String("quick_reply"), ButtonParamsJSON: proto.String(params("Tinggalkan pesan", "leave_message"))},
+						{Name: proto.String("quick_reply"), ButtonParamsJSON: proto.String(params("Penting / Mendesak", "priority_urgent"))},
+						{Name: proto.String("quick_reply"), ButtonParamsJSON: proto.String(params("Tinggalkan Pesan", "leave_message"))},
 					},
 				},
 			},

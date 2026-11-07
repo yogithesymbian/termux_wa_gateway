@@ -173,7 +173,7 @@ yogiwa test-quick-reply 628123456789
 yogiwa logs 100 | grep -E "quick-reply test|quick-reply test receipt|interactive response received"
 ```
 
-Response `server_accepted` dan receipt hanya menunjukkan server menerima atau perangkat menerima pesan; tetap cek apakah tombol terlihat di HP tester. Jika tombol ditap, pilihan yang diterima gateway akan tercatat sebagai `interactive response received`.
+Response `server_accepted` dan receipt hanya menunjukkan server atau perangkat menerima pesan; tetap cek apakah tombol terlihat di HP tester. Saat tombol ditap, gateway mencatat `interactive response received` lalu mengirim konfirmasi sesuai pilihan. Jika pengiriman quick-reply ditolak, pesan auto-reply teks biasa dikirim sebagai fallback.
 
 ## Development
 

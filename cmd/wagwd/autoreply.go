@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 
 const autoReplyTimeout = 15 * time.Second
 const autoStatusTimeout = 90 * time.Second
+const defaultAutoReplyMessage = "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_"
 
 // runAutoReplyWorker processes messages sequentially. A single worker keeps
 // replies ordered and prevents a message burst from spawning unlimited work.
@@ -31,6 +33,7 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	}
 	if response := event.Message.GetInteractiveResponseMessage().GetNativeFlowResponseMessage(); response != nil {
 		log.Printf("interactive response received: chat=%s sender=%s name=%s params=%s", event.Info.Chat, event.Info.Sender, response.GetName(), response.GetParamsJSON())
+		g.confirmQuickReplyChoice(event, response.GetParamsJSON())
 		return
 	}
 	if event.Info.IsGroup {
@@ -73,6 +76,33 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 		log.Printf("save daily reply state for %s failed: %v", sender, err)
 	}
 	log.Printf("auto-reply sent to %s", event.Info.Chat)
+}
+
+func (g *gateway) confirmQuickReplyChoice(event *events.Message, paramsJSON string) {
+	var choice struct {
+		ID          string `json:"id"`
+		DisplayText string `json:"display_text"`
+	}
+	if err := json.Unmarshal([]byte(paramsJSON), &choice); err != nil {
+		log.Printf("decode quick-reply response failed: %v", err)
+		return
+	}
+	var confirmation string
+	switch choice.ID {
+	case "priority_urgent":
+		confirmation = "Baik, pesanmu sudah kutandai penting. Silakan kirim detailnya di chat ini. Kalau benar-benar mendesak, coba telepon aku ya."
+	case "leave_message":
+		confirmation = "Silakan tuliskan detail pesanmu di chat ini. Nanti akan aku baca dan balas saat sempat ya."
+	default:
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), autoReplyTimeout)
+	defer cancel()
+	if _, err := g.client.SendMessage(ctx, event.Info.Chat, &waE2E.Message{Conversation: proto.String(confirmation)}); err != nil {
+		log.Printf("quick-reply confirmation to %s failed: %v", event.Info.Chat, err)
+		return
+	}
+	log.Printf("quick-reply confirmation sent: chat=%s choice=%s", event.Info.Chat, choice.ID)
 }
 
 func (g *gateway) publishGroupImageStatus(event *events.Message) {
@@ -184,7 +214,7 @@ func autoReplyFor(message string) (string, bool) {
 		return "Pesan dan pertanyaanmu sudah masuk. Nanti akan aku baca dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
 	}
 
-	return "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n_Auto-reply dari YogiWaGateway Server_", true
+	return defaultAutoReplyMessage, true
 }
 
 func normalizeText(input string) string {
