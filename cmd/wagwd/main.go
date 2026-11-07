@@ -141,6 +141,7 @@ func main() {
 	mux.HandleFunc("POST /api/pair", g.auth(g.pair))
 	mux.HandleFunc("POST /api/send", g.auth(g.send))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
+	mux.HandleFunc("POST /api/group-info", g.auth(g.groupInfo))
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))
 	mux.HandleFunc("POST /api/logout", g.auth(g.logout))
 	server := &http.Server{Addr: listenAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
@@ -327,6 +328,39 @@ func (g *gateway) groupFromLink(w http.ResponseWriter, r *http.Request) {
 		JID  string `json:"jid"`
 		Name string `json:"name"`
 	}{OK: true, JID: group.JID.String(), Name: group.Name})
+}
+
+func (g *gateway) groupInfo(w http.ResponseWriter, r *http.Request) {
+	if !g.online.Load() || g.client.Store.ID == nil {
+		writeJSON(w, http.StatusServiceUnavailable, response{OK: false, Error: "WhatsApp is not connected"})
+		return
+	}
+	var req struct {
+		JID string `json:"jid"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: err.Error()})
+		return
+	}
+	jid, err := types.ParseJID(strings.TrimSpace(req.JID))
+	if err != nil || jid.Server != types.GroupServer {
+		writeJSON(w, http.StatusBadRequest, response{OK: false, Error: "valid group JID ending in @g.us is required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	group, err := g.client.GetGroupInfo(ctx, jid)
+	if err != nil {
+		log.Printf("get group info for %s failed: %v", jid, err)
+		writeJSON(w, http.StatusBadGateway, response{OK: false, Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		OK       bool   `json:"ok"`
+		JID      string `json:"jid"`
+		Name     string `json:"name"`
+		Announce bool   `json:"announce_only"`
+	}{OK: true, JID: group.JID.String(), Name: group.Name, Announce: group.IsAnnounce})
 }
 
 func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {

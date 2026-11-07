@@ -142,6 +142,12 @@ Untuk akun dengan sangat banyak grup, query seluruh grup dapat timeout. Gunakan 
 yogiwa group-link "https://chat.whatsapp.com/KODE_INVITE"
 ```
 
+Jika JID sudah diketahui, verifikasi nama satu grup secara langsung tanpa memuat seluruh daftar:
+
+```bash
+yogiwa group-info "6282153380827-1582008013@g.us"
+```
+
 Command mengembalikan nama dan JID grup tanpa membuat akun bergabung ulang. Jika invite link tidak tersedia, JID tetap bisa ditangkap dari log saat pesan berikutnya masuk ke grup.
 
 Privasi penonton mengikuti pengaturan Status WhatsApp akun. Untuk mematikan fitur tanpa menghapus konfigurasi, ubah `WAGW_AUTO_STATUS` menjadi `false`, lalu jalankan `yogiwa restart`.

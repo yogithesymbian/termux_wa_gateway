@@ -77,11 +77,15 @@ case "$cmd" in
     [[ $# -eq 2 ]] || { echo 'Pakai: yogiwa group-link "https://chat.whatsapp.com/..."' >&2; exit 2; }
     api POST /api/group-link "$(jq -nc --arg link "$2" '{link:$link}')" | jq .
     ;;
+  group-info)
+    [[ $# -eq 2 ]] || { echo 'Pakai: yogiwa group-info "628...@g.us"' >&2; exit 2; }
+    api POST /api/group-info "$(jq -nc --arg jid "$2" '{jid:$jid}')" | jq .
+    ;;
   logout) api POST /api/logout '{}' ;;
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
   help|-h|--help)
-    echo "yogiwa start|stop|restart|status|health|pair|send|groups|group-link|logout|token|logs"
+    echo "yogiwa start|stop|restart|status|health|pair|send|groups|group-info|group-link|logout|token|logs"
     ;;
   *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
 esac
