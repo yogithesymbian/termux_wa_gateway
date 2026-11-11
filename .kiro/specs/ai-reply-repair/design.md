@@ -1,0 +1,5 @@
+# Design
+
+Wrap the current Responses API call in a two-attempt `generateReply` coordinator. Extract the existing HTTP request and response parsing into a single-attempt helper. On the existing `echoedDetailedQuestion` validation failure, return a typed error and first-request usage. The coordinator retries once with an added developer instruction describing the role error; it does not submit the rejected draft or extra chat history. Preserve `store:false`, bounded input/output, and fixed local signature. Sum token usage for a successful correction only if both responses report usage; reject a second bad draft. Tests use a local HTTP server with sequenced responses and inspect both requests.
+
+The existing 8-second default AI HTTP timeout is per HTTP request while the caller's context bounds the full operation. One repair may consume more time and tokens than a normal reply; the daily limit still counts gateway invocations, not individual HTTP requests. Do not include rejected draft text in logs.

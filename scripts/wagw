@@ -86,6 +86,10 @@ case "$cmd" in
     [[ $# -eq 2 && "$2" == "all" ]] || { echo 'Pakai: yogiwa reset-replies all' >&2; exit 2; }
     api POST /api/reset-replies '{"scope":"all"}' | jq .
     ;;
+  post_previous|post-previous)
+    [[ $# -eq 1 ]] || { echo 'Pakai: yogiwa post_previous' >&2; exit 2; }
+    api POST /api/post-previous '{}' | jq .
+    ;;
   groups)
     groups_json="$(api GET /api/groups)" || {
       printf '%s' "$groups_json" >&2
@@ -119,7 +123,7 @@ case "$cmd" in
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
   help|-h|--help)
-    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|test-quick-reply|test-ai|reset-replies|groups|group-info|group-link|logout|token|logs|ai-key"
+    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|test-quick-reply|test-ai|reset-replies|post_previous|groups|group-info|group-link|logout|token|logs|ai-key"
     ;;
   *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
 esac

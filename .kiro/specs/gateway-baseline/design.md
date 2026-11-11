@@ -4,6 +4,10 @@ This is an implementation map for commit `f73de4c`, not a proposal to rewrite th
 
 Later behavior is specified in `.kiro/specs/ai-conversational-replies/` and `.kiro/specs/dm-exclusions-and-test-reset/`; they add AI-written replies, persisted button provenance, daily button follow-up, preview, private exclusions, and scoped reply-state reset beyond the R5 snapshot below.
 
+`.kiro/specs/auto-status-policy/` later changes R6 routing: eligible group images wait for a configurable instruction window; policy-skipped image metadata is kept in local state for manual `post_previous`.
+
+`.kiro/specs/ai-image-caption-replies/` later lets the DM AI path use a nonblank private image caption as text input. The model does not receive image content.
+
 ## Runtime topology
 
 ```mermaid

@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,20 +37,25 @@ import (
 var nonDigits = regexp.MustCompile(`\D`)
 
 type gateway struct {
-	client           *whatsmeow.Client
-	state            *stateStore
-	ai               *aiClassifier
-	excludedPhones   map[string]struct{}
-	exclusionInvalid bool
-	token            string
-	ready            chan struct{}
-	incoming         chan *events.Message
-	autoStatus       bool
-	statusGroupJID   types.JID
-	statusCaption    string
-	quickReplyTests  sync.Map
-	paired           atomic.Bool
-	online           atomic.Bool
+	client            *whatsmeow.Client
+	state             *stateStore
+	ai                *aiClassifier
+	excludedPhones    map[string]struct{}
+	exclusionInvalid  bool
+	token             string
+	ready             chan struct{}
+	incoming          chan *events.Message
+	autoStatus        bool
+	statusGroupJID    types.JID
+	statusCaption     string
+	statusPolicyDelay time.Duration
+	statusMu          sync.Mutex
+	statusPending     map[string]*pendingStatusImage
+	statusPublishMu   sync.Mutex
+	statusManualMu    sync.Mutex
+	quickReplyTests   sync.Map
+	paired            atomic.Bool
+	online            atomic.Bool
 }
 
 type response struct {
@@ -102,6 +108,10 @@ func main() {
 	if autoStatus && statusGroupJID.IsEmpty() {
 		log.Fatal("WAGW_AUTO_STATUS=true requires WAGW_STATUS_GROUP_JID")
 	}
+	statusDelaySeconds, delayErr := strconv.Atoi(getenv("WAGW_STATUS_POLICY_DELAY_SECONDS", "3"))
+	if autoStatus && (delayErr != nil || statusDelaySeconds < 1 || statusDelaySeconds > 300) {
+		log.Fatal("WAGW_STATUS_POLICY_DELAY_SECONDS must be 1–300")
+	}
 	ai := loadAIClassifier(dataDir)
 	excludedPhones, exclusionErr := parseExcludedPhones(os.Getenv("WAGW_AUTOREPLY_EXCLUDE_PHONES"))
 	if exclusionErr != nil {
@@ -111,17 +121,19 @@ func main() {
 	}
 	waStore.DeviceProps.Os = proto.String(deviceName)
 	g := &gateway{
-		client:           whatsmeow.NewClient(device, nil),
-		state:            state,
-		ai:               ai,
-		excludedPhones:   excludedPhones,
-		exclusionInvalid: exclusionErr != nil,
-		token:            token,
-		ready:            make(chan struct{}),
-		incoming:         make(chan *events.Message, 64),
-		autoStatus:       autoStatus,
-		statusGroupJID:   statusGroupJID,
-		statusCaption:    getenv("WAGW_STATUS_CAPTION", "automation post story by YogiWaGateway"),
+		client:            whatsmeow.NewClient(device, nil),
+		state:             state,
+		ai:                ai,
+		excludedPhones:    excludedPhones,
+		exclusionInvalid:  exclusionErr != nil,
+		token:             token,
+		ready:             make(chan struct{}),
+		incoming:          make(chan *events.Message, 64),
+		autoStatus:        autoStatus,
+		statusGroupJID:    statusGroupJID,
+		statusCaption:     getenv("WAGW_STATUS_CAPTION", "automation post story by YogiWaGateway"),
+		statusPolicyDelay: time.Duration(statusDelaySeconds) * time.Second,
+		statusPending:     make(map[string]*pendingStatusImage),
 	}
 	if autoStatus {
 		log.Printf("auto-status enabled for group %s", statusGroupJID)
@@ -159,6 +171,7 @@ func main() {
 	mux.HandleFunc("POST /api/test-quick-reply", g.auth(g.testQuickReply))
 	mux.HandleFunc("POST /api/test-ai", g.auth(g.testAIReply))
 	mux.HandleFunc("POST /api/reset-replies", g.auth(g.resetReplies))
+	mux.HandleFunc("POST /api/post-previous", g.auth(g.postPrevious))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
 	mux.HandleFunc("POST /api/group-info", g.auth(g.groupInfo))
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))

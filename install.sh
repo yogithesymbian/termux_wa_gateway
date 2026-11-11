@@ -38,6 +38,7 @@ else
 fi
 install -m 0755 "$PROJECT_DIR/scripts/wagw" "$BIN_DIR/yogiwa"
 ln -sfn "$BIN_DIR/yogiwa" "$BIN_DIR/wagw"
+ln -sfn "$BIN_DIR/yogiwa" "$BIN_DIR/yogiaw"
 
 if [[ ! -s "$WAGW_HOME/token" ]]; then
   umask 077

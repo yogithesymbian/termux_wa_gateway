@@ -44,7 +44,9 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	if event.Info.IsGroup {
 		if event.Message.GetImageMessage() != nil {
 			log.Printf("group image observed: group=%s message=%s sender=%s", event.Info.Chat, event.Info.ID, event.Info.Sender)
-			g.publishGroupImageStatus(event)
+			g.queueGroupImageStatus(event)
+		} else {
+			g.checkGroupStatusInstruction(event)
 		}
 		return
 	}
@@ -74,15 +76,22 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 	}
 
 	mode := "text"
-	// Only plain DM text reaches OpenAI. The local rule is always the fallback.
+	// Only private text or an image caption reaches OpenAI. The local rule is always the fallback.
 	if g.ai != nil && !useQuickReply && normalizeText(body) != "ping" {
-		if aiText := plainDMText(event.Message); aiText != "" {
+		if aiText, imageCaption := aiDMText(event.Message); aiText != "" {
 			if len([]rune(aiText)) <= aiMaxInputRunes {
 				allowed, claimErr := g.state.claimAIRequest(ctx, time.Now(), g.ai.dailyLimit)
 				if claimErr != nil {
 					log.Printf("AI daily budget read failed: %v", claimErr)
 				} else if allowed {
-					draft, usage, generateErr := g.ai.generateReply(ctx, aiText, "")
+					var draft string
+					var usage aiClassification
+					var generateErr error
+					if imageCaption {
+						draft, usage, generateErr = g.ai.generateCaptionReply(ctx, aiText)
+					} else {
+						draft, usage, generateErr = g.ai.generateReply(ctx, aiText, "")
+					}
 					if generateErr != nil {
 						log.Printf("AI reply failed; using local reply: %v", generateErr)
 					} else {
@@ -264,37 +273,35 @@ func buttonFallback(choice, details string) string {
 	}
 }
 
-func (g *gateway) publishGroupImageStatus(event *events.Message) {
-	if !g.autoStatus || event.Info.Chat != g.statusGroupJID || event.SourceWebMsg != nil {
-		return
-	}
-	image := event.Message.GetImageMessage()
+func (g *gateway) publishStatusImage(messageID string, groupJID types.JID, message *waE2E.Message) error {
+	g.statusPublishMu.Lock()
+	defer g.statusPublishMu.Unlock()
+	image := message.GetImageMessage()
 	if image == nil {
-		return
+		return errors.New("image missing")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), autoStatusTimeout)
 	defer cancel()
-	messageID := string(event.Info.ID)
 	posted, err := g.state.statusPosted(ctx, messageID)
 	if err != nil {
 		log.Printf("read auto-status state for %s failed: %v", messageID, err)
-		return
+		return err
 	}
 	if posted {
 		log.Printf("auto-status skipped duplicate message=%s", messageID)
-		return
+		return nil
 	}
 
-	data, err := g.client.DownloadAny(ctx, event.Message)
+	data, err := g.client.DownloadAny(ctx, message)
 	if err != nil {
 		log.Printf("auto-status download message=%s failed: %v", messageID, err)
-		return
+		return err
 	}
 	upload, err := g.client.Upload(ctx, data, whatsmeow.MediaImage)
 	if err != nil {
 		log.Printf("auto-status upload message=%s failed: %v", messageID, err)
-		return
+		return err
 	}
 	mimetype := image.GetMimetype()
 	if mimetype == "" {
@@ -317,13 +324,17 @@ func (g *gateway) publishGroupImageStatus(event *events.Message) {
 	})
 	if err != nil {
 		log.Printf("auto-status publish message=%s failed: %v", messageID, err)
-		return
+		return err
 	}
-	if err = g.state.markStatusPosted(ctx, messageID, event.Info.Chat.String(), time.Now()); err != nil {
+	if err = g.state.markStatusPosted(ctx, messageID, groupJID.String(), time.Now()); err != nil {
 		log.Printf("save auto-status state for %s failed: %v", messageID, err)
-		return
+		return err
 	}
-	log.Printf("auto-status published: group=%s message=%s", event.Info.Chat, messageID)
+	if err := g.state.deleteSkippedStatus(ctx, messageID); err != nil {
+		log.Printf("delete skipped-status media for %s failed: %v", messageID, err)
+	}
+	log.Printf("auto-status published: group=%s message=%s", groupJID, messageID)
+	return nil
 }
 
 func extractMessageText(message *waE2E.Message) string {
@@ -353,6 +364,16 @@ func plainDMText(message *waE2E.Message) string {
 		return text
 	}
 	return message.GetExtendedTextMessage().GetText()
+}
+
+func aiDMText(message *waE2E.Message) (text string, imageCaption bool) {
+	if text := strings.TrimSpace(plainDMText(message)); text != "" {
+		return text, false
+	}
+	if message == nil || message.GetImageMessage() == nil {
+		return "", false
+	}
+	return strings.TrimSpace(message.GetImageMessage().GetCaption()), true
 }
 
 // autoReplyFor selects the contextual text and whether an ambiguous message

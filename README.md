@@ -110,9 +110,11 @@ Pencocokan mengabaikan kapitalisasi dan tanda baca serta dapat mengenali keyword
 
 ### AI opsional untuk pesan pribadi
 
-Saat aktif, AI menulis balasan singkat untuk **pesan pribadi teks yang jelas** dan untuk **satu klik tombol yang valid per orang per hari**. Sapaan pendek tetap memakai dua tombol tanpa memanggil AI pada balasan awal. Pesan grup, gambar, caption media, riwayat chat, dan database WhatsApp tidak dikirim ke OpenAI. Jika API gagal, gateway memakai balasan lokal. Batas awal: 20 panggilan AI per hari kalender Asia/Makassar, termasuk mode test; hitungan tersimpan di SQLite dan tidak reset saat restart.
+Saat aktif, AI menulis balasan singkat untuk **pesan pribadi teks yang jelas**, **caption gambar pribadi yang tidak kosong**, dan **satu klik tombol yang valid per orang per hari**. Sapaan pendek tetap memakai dua tombol tanpa memanggil AI pada balasan awal. Untuk gambar pribadi, hanya teks caption yang dikirim ke OpenAI; gambar, thumbnail, kunci/URL media, pesan grup, riwayat chat, dan database WhatsApp tidak dikirim. AI tidak dapat membaca isi tabel atau foto, sehingga jawaban tentang stok/data dalam gambar tetap perlu diperiksa oleh Yogi. Caption gambar tanpa teks, video, dan dokumen mengikuti perilaku sebelumnya. Jika API gagal, gateway memakai balasan lokal. Batas awal: 20 panggilan AI per hari kalender Asia/Makassar, termasuk mode test; hitungan tersimpan di SQLite dan tidak reset saat restart.
 
 `gpt-6-luna` dipakai sebagai model awal karena biaya token rendah; kualitas kalimatnya perlu dicek pada pesan nyata. AI dibatasi agar tidak menjanjikan tindakan atau waktu balas atas namamu. Footer `Auto-reply dari Custom Android AI Server by YogiAW` dipasang gateway pada setiap balasan otomatis. Saat AI gagal, balasan lokal tetap dicoba tanpa catatan token/biaya. Saat WhatsApp atau jaringan putus, pengiriman teks juga bisa gagal: error tercatat di log dan penanda balasan harian tidak disimpan. Gateway tidak dapat menjamin pesan terkirim saat koneksi mati.
+
+Untuk pertanyaan rinci yang meminta keputusan atau jadwal Yogi, AI diarahkan mengakui pertanyaannya tanpa mengulang pilihan sebagai pertanyaan balik. Jika draf pertama masih bertanya balik, gateway meminta AI memperbaikinya **sekali**. Draf kedua yang sesuai dikirim; bila tetap keliru atau API gagal, barulah gateway memakai balasan lokal. Dua panggilan model dapat memakai lebih banyak waktu dan token; ringkasan pemakaian pada balasan hasil perbaikan menjumlahkan keduanya bila tersedia. AI hanya melihat satu pesan masuk, sehingga konteks dari chat sebelumnya belum tersedia.
 
 Setelah memasang ZIP baru dengan `bash install.sh`, jalankan di **Termux biasa**:
 
@@ -156,6 +158,8 @@ yogiwa test-ai "halo"
 
 Output `mode: ai_reply` menunjukkan AI berhasil; `local_fallback` berarti template lokal dipakai; `quick_reply` untuk sapaan ambigu. Preview AI tetap memakai satu slot dari batas global 20 panggilan per hari. Untuk tes nyata, minta **nomor lain yang belum mendapat auto-reply hari ini** mengirim pesan teks jelas, lalu periksa `yogiwa logs 50` dan chat di HP penerima. Klik tombol diuji dengan `yogiwa test-quick-reply` di bawah; satu follow-up tombol per orang per hari tersimpan lintas restart.
 
+Untuk menguji caption gambar pada hari yang sama setelah memasang versi baru, reset penanda balasan harian dengan `yogiwa reset-replies all`, lalu minta nomor uji mengirim **gambar baru dengan caption**. Reset juga mengosongkan jatah AI dan penanda tombol; kontak yang memenuhi syarat dapat menerima balasan awal lagi hari itu. Perintah ini tidak menghapus sesi WhatsApp atau riwayat Status.
+
 `yogiwa test-ai` hanya memperlihatkan **draf respons lokal/AI** di Termux; tidak mengirim WA dan tidak memakai jatah balasan harian temanmu. Contoh `"" urgent`/`"" message` mensimulasikan klik tombol, tetapi klik nyata tetap harus dicoba di HP penerima dengan `yogiwa test-quick-reply`.
 
 Jika balasan AI berhasil, penerima juga melihat ringkasan token dan estimasi biaya panggilan OpenAI tersebut, misalnya:
@@ -164,7 +168,7 @@ Jika balasan AI berhasil, penerima juga melihat ringkasan token dan estimasi bia
 🤖 OpenAI gpt-6-luna: 300 masuk + 40 keluar = 340 token | estimasi US$0.0000500
 ```
 
-Angka diambil dari `usage` pada respons API; tarif Standard `gpt-6-luna` yang dipakai saat implementasi adalah US$0.10 per 1 juta token input biasa, US$0.01 input dari cache, US$0.125/US$0.25 untuk cache write 30 menit/12 jam, dan US$0.50 output. Ini **estimasi untuk satu request AI**, bukan tagihan final akun. Lihat [tarif resmi OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) dan dashboard Usage untuk angka penagihan. Jika model lain digunakan atau rincian tarif tidak dapat dipastikan, gateway menampilkan token tanpa angka USD. Balasan lokal dan quick reply tidak menampilkan estimasi palsu.
+Angka diambil dari `usage` pada respons API; tarif Standard `gpt-6-luna` yang dipakai saat implementasi adalah US$0.10 per 1 juta token input biasa, US$0.01 input dari cache, US$0.125/US$0.25 untuk cache write 30 menit/12 jam, dan US$0.50 output. Ini **estimasi panggilan AI untuk balasan itu** (satu atau dua request jika ada perbaikan), bukan tagihan final akun. Lihat [tarif resmi OpenAI](https://developers.openai.com/api/docs/models/gpt-6-luna) dan dashboard Usage untuk angka penagihan. Jika model lain digunakan atau rincian tarif tidak dapat dipastikan, gateway menampilkan token tanpa angka USD. Balasan lokal dan quick reply tidak menampilkan estimasi palsu.
 
 Untuk mengaktifkan fitur pada instalasi Android yang sudah menyimpan key dan `WAGW_AI_ENABLED="true"`, cukup ekstrak ZIP versi baru lalu jalankan `bash install.sh`; installer mempertahankan key, config, dan sesi WhatsApp. Penerima yang sudah mendapat balasan hari ini baru mendapat balasan awal lagi besok, kecuali state uji coba direset dengan `yogiwa reset-replies all`.
 
@@ -187,7 +191,7 @@ export WAGW_AI_TIMEOUT_SECONDS="8"
 export WAGW_AI_DAILY_LIMIT="20"
 export WAGW_AUTOREPLY_EXCLUDE_PHONES=""
 export WAGW_AUTO_STATUS="false"
-export WAGW_STATUS_GROUP_JID="6282153380827-1582008013@g.us"
+export WAGW_STATUS_GROUP_JID=""
 export WAGW_STATUS_CAPTION="automation post story by YogiWaGateway"
 ```
 
@@ -221,7 +225,11 @@ Perintah ini mengosongkan penanda balasan awal, follow-up tombol, ID tombol lama
 
 ## Auto-status dari grup
 
-Setelah `WAGW_AUTO_STATUS` diubah menjadi `true`, gambar baru dari grup yang JID-nya dikunci akan otomatis diteruskan ke WhatsApp Status. Pesan history, gambar dari grup lain, dan message ID yang pernah diproses akan diabaikan. Deduplikasi tersimpan di SQLite sehingga tetap berlaku setelah restart.
+Isi `WAGW_STATUS_GROUP_JID` dengan JID grup dari `yogiwa groups` sebelum mengaktifkan `WAGW_AUTO_STATUS=true`.
+
+Setelah `WAGW_AUTO_STATUS` diubah menjadi `true`, gambar baru dari grup yang JID-nya dikunci akan menunggu **3 detik** sebelum diteruskan ke WhatsApp Status. Atur `WAGW_STATUS_POLICY_DELAY_SECONDS="3"` di `~/.wagw/config.env` (1–300 detik), lalu `yogiwa restart`, untuk mengganti jeda. Installer mempertahankan config lama; jika sebelumnya ada nilai `15`, ubah baris itu menjadi `3` agar jeda baru berlaku. Caption atau pesan teks yang menyusul dapat membatalkan post bila jelas melarang posting/berbagi atau membatasi sebaran hanya ke internal/unit. Teks susulan harus membalas gambar itu, atau berasal dari pengirim yang sama ketika hanya satu gambarnya sedang menunggu. Jika tidak ada larangan yang jelas, gambar tetap dipost. Teks setelah jeda tidak dapat menarik kembali Status yang sudah terbit. Pesan history, gambar dari grup lain, dan message ID yang pernah diproses tetap diabaikan. Deduplikasi tersimpan di SQLite setelah restart.
+
+Referensi media gambar yang dilewati oleh policy disimpan secara lokal agar bisa dipost manual. `yogiwa post_previous` (atau alias `yogiaw post_previous` setelah instalasi versi ini) memilih **gambar terbaru yang dilewati**, lalu mengirimnya ke Status. Jalankan lagi untuk gambar terlewat sebelumnya. Perintah ini membutuhkan WhatsApp terhubung dan auto-status aktif. Jika send gagal, gambar tetap tersedia untuk dicoba ulang, walau unduhan media lama dapat gagal bila sudah tidak tersedia di WhatsApp. Gambar yang masih dalam jeda, history, atau dari grup lain tidak dipilih. Referensi media tersimpan di `~/.wagw/state.db`; jaga file ini tetap privat.
 
 Privasi penonton mengikuti pengaturan Status WhatsApp akun. Untuk mematikan fitur tanpa menghapus konfigurasi, ubah `WAGW_AUTO_STATUS` menjadi `false`, lalu jalankan `yogiwa restart`.
 
@@ -246,7 +254,7 @@ Command mengembalikan nama dan JID grup tanpa membuat akun bergabung ulang. Jika
 Jika JID sudah diketahui, verifikasi nama satu grup secara langsung tanpa memuat seluruh daftar:
 
 ```bash
-yogiwa group-info "6282153380827-1582008013@g.us"
+yogiwa group-info "JID_GRUP_DARI_PERINTAH_GROUPS"
 ```
 
 ## Tes pesan interaktif

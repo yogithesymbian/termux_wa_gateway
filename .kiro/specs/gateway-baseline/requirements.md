@@ -4,6 +4,16 @@ Status: reverse-engineered snapshot of the implementation at `f73de4c`. Acceptan
 
 Later changes: `.kiro/specs/auto-reply-signature/` updates the visible R5 signature; `.kiro/specs/ai-assisted-autoreply/` adds optional intent classification to R5; `.kiro/specs/ai-reply-usage-receipt/` adds a per-request token and cost estimate; `.kiro/specs/ai-conversational-replies/` adds bounded AI-written replies, button provenance, one follow-up per day, and preview; `.kiro/specs/dm-exclusions-and-test-reset/` adds private DM exclusions and a scoped reply-state reset. This file remains a snapshot of the earlier baseline.
 
+The later `.kiro/specs/auto-status-policy/` feature adds a configurable image waiting window, prohibition/internal-only vetoes, and manual posting of the latest skipped image. R6 below remains the earlier snapshot.
+
+`.kiro/specs/auto-status-three-second-delay/` changes the current default waiting window from 15 to 3 seconds while preserving explicit configuration.
+
+`.kiro/specs/ai-reply-role-clarity/` tightens AI replies for direct questions to the owner and rejects echoed detailed questions in favor of the local fallback.
+
+`.kiro/specs/ai-reply-repair/` later adds one corrective model request before that local fallback when a detailed question is echoed.
+
+`.kiro/specs/ai-image-caption-replies/` later allows bounded AI replies from private image captions while keeping image bytes outside the model input.
+
 ## R1. Installation and runtime
 
 - R1.1 WHEN the user installs from the ZIP on Android ARM64, THE installer SHALL use the packaged `wagwd-android-arm64` binary and install the `yogiwa` command plus `wagw` alias.

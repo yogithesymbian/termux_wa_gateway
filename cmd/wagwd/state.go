@@ -33,6 +33,13 @@ func openStateStore(ctx context.Context, path string) (*stateStore, error) {
 			group_jid TEXT NOT NULL,
 			posted_at TEXT NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS skipped_status_images (
+			message_id TEXT PRIMARY KEY,
+			group_jid TEXT NOT NULL,
+			image_message BLOB NOT NULL,
+			reason TEXT NOT NULL,
+			skipped_at TEXT NOT NULL
+		);
 		CREATE TABLE IF NOT EXISTS ai_daily_requests (
 			local_day TEXT PRIMARY KEY,
 			request_count INTEGER NOT NULL
@@ -54,6 +61,46 @@ func openStateStore(ctx context.Context, path string) (*stateStore, error) {
 		return nil, fmt.Errorf("create daily reply state: %w", err)
 	}
 	return &stateStore{db: db}, nil
+}
+
+type skippedStatusImage struct {
+	messageID    string
+	groupJID     string
+	imageMessage []byte
+	reason       string
+}
+
+func (s *stateStore) saveSkippedStatus(ctx context.Context, item skippedStatusImage, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO skipped_status_images
+		(message_id, group_jid, image_message, reason, skipped_at) VALUES (?, ?, ?, ?, ?)`,
+		item.messageID, item.groupJID, item.imageMessage, item.reason, at.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+func (s *stateStore) statusSkipped(ctx context.Context, messageID string) (bool, error) {
+	var found int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM skipped_status_images WHERE message_id = ?`, messageID).Scan(&found)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *stateStore) latestSkippedStatus(ctx context.Context, groupJID string) (skippedStatusImage, bool, error) {
+	var item skippedStatusImage
+	err := s.db.QueryRowContext(ctx, `SELECT s.message_id, s.group_jid, s.image_message, s.reason
+		FROM skipped_status_images s LEFT JOIN posted_status_messages p ON p.message_id = s.message_id
+		WHERE s.group_jid = ? AND p.message_id IS NULL ORDER BY s.skipped_at DESC, s.rowid DESC LIMIT 1`, groupJID).
+		Scan(&item.messageID, &item.groupJID, &item.imageMessage, &item.reason)
+	if err == sql.ErrNoRows {
+		return item, false, nil
+	}
+	return item, err == nil, err
+}
+
+func (s *stateStore) deleteSkippedStatus(ctx context.Context, messageID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM skipped_status_images WHERE message_id = ?`, messageID)
+	return err
 }
 
 // claimAIRequest counts an attempt before contacting OpenAI, so a process
