@@ -42,9 +42,13 @@ func (g *gateway) handleIncomingMessage(event *events.Message) {
 		return
 	}
 	if event.Info.IsGroup {
-		if event.Message.GetImageMessage() != nil {
-			log.Printf("group image observed: group=%s message=%s sender=%s", event.Info.Chat, event.Info.ID, event.Info.Sender)
-			g.queueGroupImageStatus(event)
+		mediaType := statusMediaTypeOf(event.Message)
+		if mediaType != "" {
+			log.Printf("group status media observed: type=%s group=%s message=%s sender=%s", mediaType, event.Info.Chat, event.Info.ID, event.Info.Sender)
+			if mediaType == statusMediaVideo {
+				g.rememberGroupVideo(event)
+			}
+			g.queueGroupStatusMedia(event)
 		} else {
 			g.checkGroupStatusInstruction(event)
 		}
@@ -273,12 +277,12 @@ func buttonFallback(choice, details string) string {
 	}
 }
 
-func (g *gateway) publishStatusImage(messageID string, groupJID types.JID, message *waE2E.Message) error {
+func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, message *waE2E.Message) error {
 	g.statusPublishMu.Lock()
 	defer g.statusPublishMu.Unlock()
-	image := message.GetImageMessage()
-	if image == nil {
-		return errors.New("image missing")
+	mediaType := statusMediaTypeOf(message)
+	if mediaType == "" {
+		return errors.New("supported status media missing")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), autoStatusTimeout)
@@ -298,17 +302,23 @@ func (g *gateway) publishStatusImage(messageID string, groupJID types.JID, messa
 		log.Printf("auto-status download message=%s failed: %v", messageID, err)
 		return err
 	}
-	upload, err := g.client.Upload(ctx, data, whatsmeow.MediaImage)
+	uploadType := whatsmeow.MediaImage
+	if mediaType == statusMediaVideo {
+		uploadType = whatsmeow.MediaVideo
+	}
+	upload, err := g.client.Upload(ctx, data, uploadType)
 	if err != nil {
 		log.Printf("auto-status upload message=%s failed: %v", messageID, err)
 		return err
 	}
-	mimetype := image.GetMimetype()
-	if mimetype == "" {
-		mimetype = "image/jpeg"
-	}
-	_, err = g.client.SendMessage(ctx, types.StatusBroadcastJID, &waE2E.Message{
-		ImageMessage: &waE2E.ImageMessage{
+	statusMessage := &waE2E.Message{}
+	if mediaType == statusMediaImage {
+		image := message.GetImageMessage()
+		mimetype := image.GetMimetype()
+		if mimetype == "" {
+			mimetype = "image/jpeg"
+		}
+		statusMessage.ImageMessage = &waE2E.ImageMessage{
 			Caption:       proto.String(g.statusCaption),
 			Mimetype:      proto.String(mimetype),
 			URL:           proto.String(upload.URL),
@@ -320,8 +330,30 @@ func (g *gateway) publishStatusImage(messageID string, groupJID types.JID, messa
 			Height:        image.Height,
 			Width:         image.Width,
 			JPEGThumbnail: image.JPEGThumbnail,
-		},
-	})
+		}
+	} else {
+		video := message.GetVideoMessage()
+		mimetype := video.GetMimetype()
+		if mimetype == "" {
+			mimetype = "video/mp4"
+		}
+		statusMessage.VideoMessage = &waE2E.VideoMessage{
+			Caption:          proto.String(g.statusCaption),
+			Mimetype:         proto.String(mimetype),
+			URL:              proto.String(upload.URL),
+			DirectPath:       proto.String(upload.DirectPath),
+			MediaKey:         upload.MediaKey,
+			FileEncSHA256:    upload.FileEncSHA256,
+			FileSHA256:       upload.FileSHA256,
+			FileLength:       proto.Uint64(upload.FileLength),
+			Seconds:          video.Seconds,
+			Height:           video.Height,
+			Width:            video.Width,
+			JPEGThumbnail:    video.JPEGThumbnail,
+			StreamingSidecar: upload.StreamingSidecar,
+		}
+	}
+	_, err = g.client.SendMessage(ctx, types.StatusBroadcastJID, statusMessage)
 	if err != nil {
 		log.Printf("auto-status publish message=%s failed: %v", messageID, err)
 		return err
@@ -333,7 +365,12 @@ func (g *gateway) publishStatusImage(messageID string, groupJID types.JID, messa
 	if err := g.state.deleteSkippedStatus(ctx, messageID); err != nil {
 		log.Printf("delete skipped-status media for %s failed: %v", messageID, err)
 	}
-	log.Printf("auto-status published: group=%s message=%s", groupJID, messageID)
+	if mediaType == statusMediaVideo {
+		if err := g.state.deleteObservedStatusVideo(ctx, messageID); err != nil {
+			log.Printf("delete observed status video for %s failed: %v", messageID, err)
+		}
+	}
+	log.Printf("auto-status published: type=%s group=%s message=%s", mediaType, groupJID, messageID)
 	return nil
 }
 

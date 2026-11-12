@@ -14,6 +14,8 @@ The later `.kiro/specs/auto-status-policy/` feature adds a configurable image wa
 
 `.kiro/specs/ai-image-caption-replies/` later allows bounded AI replies from private image captions while keeping image bytes outside the model input.
 
+`.kiro/specs/auto-status-video/` later extends exact-group Status automation, policy skips, and manual override to ordinary videos, and adds a local test command for newly observed group videos.
+
 ## R1. Installation and runtime
 
 - R1.1 WHEN the user installs from the ZIP on Android ARM64, THE installer SHALL use the packaged `wagwd-android-arm64` binary and install the `yogiwa` command plus `wagw` alias.

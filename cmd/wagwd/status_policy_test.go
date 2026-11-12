@@ -36,7 +36,7 @@ func TestSkippedStatusPersistsAndLatestUnposted(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	for i, id := range []string{"first", "second"} {
-		if err := store.saveSkippedStatus(ctx, skippedStatusImage{messageID: id, groupJID: "123@g.us", imageMessage: []byte{byte(i + 1)}, reason: "internal_only"}, now.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := store.saveSkippedStatus(ctx, skippedStatusMedia{messageID: id, groupJID: "123@g.us", message: []byte{byte(i + 1)}, mediaType: statusMediaImage, reason: "internal_only"}, now.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}

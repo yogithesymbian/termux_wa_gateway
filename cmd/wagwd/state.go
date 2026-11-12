@@ -37,8 +37,16 @@ func openStateStore(ctx context.Context, path string) (*stateStore, error) {
 			message_id TEXT PRIMARY KEY,
 			group_jid TEXT NOT NULL,
 			image_message BLOB NOT NULL,
+			media_type TEXT NOT NULL DEFAULT 'image',
 			reason TEXT NOT NULL,
 			skipped_at TEXT NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS observed_status_videos (
+			message_id TEXT PRIMARY KEY,
+			group_jid TEXT NOT NULL,
+			video_message BLOB NOT NULL,
+			local_day TEXT NOT NULL,
+			observed_at TEXT NOT NULL
 		);
 		CREATE TABLE IF NOT EXISTS ai_daily_requests (
 			local_day TEXT PRIMARY KEY,
@@ -60,20 +68,53 @@ func openStateStore(ctx context.Context, path string) (*stateStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("create daily reply state: %w", err)
 	}
+	if err := ensureColumn(ctx, db, "skipped_status_images", "media_type", "TEXT NOT NULL DEFAULT 'image'"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate status media state: %w", err)
+	}
 	return &stateStore{db: db}, nil
 }
 
-type skippedStatusImage struct {
-	messageID    string
-	groupJID     string
-	imageMessage []byte
-	reason       string
+func ensureColumn(ctx context.Context, db *sql.DB, table, column, definition string) error {
+	rows, err := db.QueryContext(ctx, "PRAGMA table_info("+table+")")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var cid int
+		var name, dataType string
+		var notNull, primaryKey int
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return err
+		}
+		if name == column {
+			return rows.Close()
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+column+" "+definition)
+	return err
 }
 
-func (s *stateStore) saveSkippedStatus(ctx context.Context, item skippedStatusImage, at time.Time) error {
+type skippedStatusMedia struct {
+	messageID string
+	groupJID  string
+	message   []byte
+	mediaType string
+	reason    string
+}
+
+func (s *stateStore) saveSkippedStatus(ctx context.Context, item skippedStatusMedia, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO skipped_status_images
-		(message_id, group_jid, image_message, reason, skipped_at) VALUES (?, ?, ?, ?, ?)`,
-		item.messageID, item.groupJID, item.imageMessage, item.reason, at.UTC().Format(time.RFC3339Nano))
+		(message_id, group_jid, image_message, media_type, reason, skipped_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		item.messageID, item.groupJID, item.message, item.mediaType, item.reason, at.UTC().Format(time.RFC3339Nano))
 	return err
 }
 
@@ -86,16 +127,52 @@ func (s *stateStore) statusSkipped(ctx context.Context, messageID string) (bool,
 	return err == nil, err
 }
 
-func (s *stateStore) latestSkippedStatus(ctx context.Context, groupJID string) (skippedStatusImage, bool, error) {
-	var item skippedStatusImage
-	err := s.db.QueryRowContext(ctx, `SELECT s.message_id, s.group_jid, s.image_message, s.reason
+func (s *stateStore) latestSkippedStatus(ctx context.Context, groupJID string) (skippedStatusMedia, bool, error) {
+	var item skippedStatusMedia
+	err := s.db.QueryRowContext(ctx, `SELECT s.message_id, s.group_jid, s.image_message, s.media_type, s.reason
 		FROM skipped_status_images s LEFT JOIN posted_status_messages p ON p.message_id = s.message_id
 		WHERE s.group_jid = ? AND p.message_id IS NULL ORDER BY s.skipped_at DESC, s.rowid DESC LIMIT 1`, groupJID).
-		Scan(&item.messageID, &item.groupJID, &item.imageMessage, &item.reason)
+		Scan(&item.messageID, &item.groupJID, &item.message, &item.mediaType, &item.reason)
 	if err == sql.ErrNoRows {
 		return item, false, nil
 	}
 	return item, err == nil, err
+}
+
+type observedStatusVideo struct {
+	messageID string
+	groupJID  string
+	message   []byte
+}
+
+func (s *stateStore) saveObservedStatusVideo(ctx context.Context, item observedStatusVideo, at time.Time) error {
+	day := localDay(at)
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO observed_status_videos
+		(message_id, group_jid, video_message, local_day, observed_at) VALUES (?, ?, ?, ?, ?)`,
+		item.messageID, item.groupJID, item.message, day, at.UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	cutoff := localDay(at.In(gatewayTimezone).AddDate(0, 0, -7))
+	_, err := s.db.ExecContext(ctx, `DELETE FROM observed_status_videos WHERE local_day < ?`, cutoff)
+	return err
+}
+
+func (s *stateStore) earliestObservedStatusVideo(ctx context.Context, groupJID string, at time.Time) (observedStatusVideo, bool, error) {
+	var item observedStatusVideo
+	err := s.db.QueryRowContext(ctx, `SELECT v.message_id, v.group_jid, v.video_message
+		FROM observed_status_videos v LEFT JOIN posted_status_messages p ON p.message_id = v.message_id
+		WHERE v.group_jid = ? AND v.local_day = ? AND p.message_id IS NULL
+		ORDER BY v.observed_at ASC, v.rowid ASC LIMIT 1`, groupJID, localDay(at)).
+		Scan(&item.messageID, &item.groupJID, &item.message)
+	if err == sql.ErrNoRows {
+		return item, false, nil
+	}
+	return item, err == nil, err
+}
+
+func (s *stateStore) deleteObservedStatusVideo(ctx context.Context, messageID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM observed_status_videos WHERE message_id = ?`, messageID)
+	return err
 }
 
 func (s *stateStore) deleteSkippedStatus(ctx context.Context, messageID string) error {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -50,5 +51,63 @@ func TestPostedStatusState(t *testing.T) {
 	}
 	if posted, err := store.statusPosted(ctx, messageID); err != nil || !posted {
 		t.Fatalf("saved status = %v, %v; want true, nil", posted, err)
+	}
+}
+
+func TestObservedStatusVideoSelectsEarliestCurrentDay(t *testing.T) {
+	ctx := context.Background()
+	store, err := openStateStore(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	group := "123@g.us"
+	now := time.Date(2026, 11, 12, 10, 0, 0, 0, gatewayTimezone)
+	if err := store.saveObservedStatusVideo(ctx, observedStatusVideo{messageID: "yesterday", groupJID: group, message: []byte("old")}, now.AddDate(0, 0, -1)); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"first", "second"} {
+		if err := store.saveObservedStatusVideo(ctx, observedStatusVideo{messageID: id, groupJID: group, message: []byte(id)}, now.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item, found, err := store.earliestObservedStatusVideo(ctx, group, now)
+	if err != nil || !found || item.messageID != "first" {
+		t.Fatalf("earliest = %+v, %v, %v", item, found, err)
+	}
+	if err := store.markStatusPosted(ctx, "first", group, now); err != nil {
+		t.Fatal(err)
+	}
+	item, found, err = store.earliestObservedStatusVideo(ctx, group, now)
+	if err != nil || !found || item.messageID != "second" {
+		t.Fatalf("next = %+v, %v, %v", item, found, err)
+	}
+}
+
+func TestSkippedStatusImageSchemaMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE skipped_status_images (
+		message_id TEXT PRIMARY KEY, group_jid TEXT NOT NULL, image_message BLOB NOT NULL,
+		reason TEXT NOT NULL, skipped_at TEXT NOT NULL
+	); INSERT INTO skipped_status_images VALUES ('old-image', '123@g.us', X'01', 'internal_only', '2026-11-12T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := openStateStore(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	item, found, err := store.latestSkippedStatus(ctx, "123@g.us")
+	if err != nil || !found || item.messageID != "old-image" || item.mediaType != statusMediaImage {
+		t.Fatalf("migrated item = %+v, %v, %v", item, found, err)
 	}
 }

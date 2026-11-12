@@ -8,6 +8,8 @@ Later behavior is specified in `.kiro/specs/ai-conversational-replies/` and `.ki
 
 `.kiro/specs/ai-image-caption-replies/` later lets the DM AI path use a nonblank private image caption as text input. The model does not receive image content.
 
+`.kiro/specs/auto-status-video/` later generalizes the image Status queue and publisher to ordinary videos and adds a cache-backed `test-video-group` flow. The baseline R6 description below remains the earlier image-only snapshot.
+
 ## Runtime topology
 
 ```mermaid

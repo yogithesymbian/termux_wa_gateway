@@ -50,7 +50,7 @@ type gateway struct {
 	statusCaption     string
 	statusPolicyDelay time.Duration
 	statusMu          sync.Mutex
-	statusPending     map[string]*pendingStatusImage
+	statusPending     map[string]*pendingStatusMedia
 	statusPublishMu   sync.Mutex
 	statusManualMu    sync.Mutex
 	quickReplyTests   sync.Map
@@ -133,7 +133,7 @@ func main() {
 		statusGroupJID:    statusGroupJID,
 		statusCaption:     getenv("WAGW_STATUS_CAPTION", "automation post story by YogiWaGateway"),
 		statusPolicyDelay: time.Duration(statusDelaySeconds) * time.Second,
-		statusPending:     make(map[string]*pendingStatusImage),
+		statusPending:     make(map[string]*pendingStatusMedia),
 	}
 	if autoStatus {
 		log.Printf("auto-status enabled for group %s", statusGroupJID)
@@ -172,6 +172,7 @@ func main() {
 	mux.HandleFunc("POST /api/test-ai", g.auth(g.testAIReply))
 	mux.HandleFunc("POST /api/reset-replies", g.auth(g.resetReplies))
 	mux.HandleFunc("POST /api/post-previous", g.auth(g.postPrevious))
+	mux.HandleFunc("POST /api/test-video-group", g.auth(g.testVideoGroup))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
 	mux.HandleFunc("POST /api/group-info", g.auth(g.groupInfo))
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))

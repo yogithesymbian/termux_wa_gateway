@@ -13,7 +13,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type pendingStatusImage struct {
+const (
+	statusMediaImage = "image"
+	statusMediaVideo = "video"
+)
+
+type pendingStatusMedia struct {
 	id      string
 	group   types.JID
 	sender  types.JID
@@ -21,7 +26,47 @@ type pendingStatusImage struct {
 	timer   *time.Timer
 }
 
-func (g *gateway) queueGroupImageStatus(event *events.Message) {
+func statusMediaTypeOf(message *waE2E.Message) string {
+	if message == nil {
+		return ""
+	}
+	if message.GetImageMessage() != nil {
+		return statusMediaImage
+	}
+	if video := message.GetVideoMessage(); video != nil && !video.GetGifPlayback() && !video.GetViewOnce() {
+		return statusMediaVideo
+	}
+	return ""
+}
+
+func statusMediaCaption(message *waE2E.Message) string {
+	switch statusMediaTypeOf(message) {
+	case statusMediaImage:
+		return message.GetImageMessage().GetCaption()
+	case statusMediaVideo:
+		return message.GetVideoMessage().GetCaption()
+	default:
+		return ""
+	}
+}
+
+func (g *gateway) rememberGroupVideo(event *events.Message) {
+	if event == nil || event.Message == nil || event.SourceWebMsg != nil || g.statusGroupJID.IsEmpty() || event.Info.Chat != g.statusGroupJID || statusMediaTypeOf(event.Message) != statusMediaVideo {
+		return
+	}
+	encoded, err := proto.Marshal(event.Message)
+	if err != nil {
+		log.Printf("encode observed status video failed: %v", err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := g.state.saveObservedStatusVideo(ctx, observedStatusVideo{messageID: string(event.Info.ID), groupJID: event.Info.Chat.String(), message: encoded}, time.Now()); err != nil {
+		log.Printf("save observed status video failed: %v", err)
+	}
+}
+
+func (g *gateway) queueGroupStatusMedia(event *events.Message) {
 	if !g.autoStatus || event.Info.Chat != g.statusGroupJID || event.SourceWebMsg != nil {
 		return
 	}
@@ -39,11 +84,11 @@ func (g *gateway) queueGroupImageStatus(event *events.Message) {
 	if posted {
 		return
 	}
-	if reason := statusPolicyReason(event.Message.GetImageMessage().GetCaption()); reason != "" {
-		g.skipStatusImage(id, event.Info.Chat, event.Message, reason)
+	if reason := statusPolicyReason(statusMediaCaption(event.Message)); reason != "" {
+		g.skipStatusMedia(id, event.Info.Chat, event.Message, reason)
 		return
 	}
-	item := &pendingStatusImage{id: id, group: event.Info.Chat, sender: event.Info.Sender.ToNonAD(), message: event.Message}
+	item := &pendingStatusMedia{id: id, group: event.Info.Chat, sender: event.Info.Sender.ToNonAD(), message: event.Message}
 	g.statusMu.Lock()
 	if _, exists := g.statusPending[id]; exists {
 		g.statusMu.Unlock()
@@ -58,7 +103,7 @@ func (g *gateway) queueGroupImageStatus(event *events.Message) {
 		}
 		g.statusMu.Unlock()
 		if exists && current == item {
-			_ = g.publishStatusImage(id, item.group, item.message)
+			_ = g.publishStatusMedia(id, item.group, item.message)
 		}
 	})
 	g.statusMu.Unlock()
@@ -75,32 +120,39 @@ func (g *gateway) checkGroupStatusInstruction(event *events.Message) {
 	}
 	quoted := event.Message.GetExtendedTextMessage().GetContextInfo().GetStanzaID()
 	g.statusMu.Lock()
-	var selected *pendingStatusImage
-	if quoted != "" {
-		selected = g.statusPending[quoted]
-	} else {
-		for _, item := range g.statusPending {
-			if item.sender != event.Info.Sender.ToNonAD() {
-				continue
-			}
-			if selected != nil {
-				selected = nil
-				break
-			}
-			selected = item
-		}
-	}
+	selected := selectPendingStatusMedia(g.statusPending, quoted, event.Info.Sender.ToNonAD())
 	if selected != nil {
 		selected.timer.Stop()
 		delete(g.statusPending, selected.id)
 	}
 	g.statusMu.Unlock()
 	if selected != nil {
-		g.skipStatusImage(selected.id, selected.group, selected.message, reason)
+		g.skipStatusMedia(selected.id, selected.group, selected.message, reason)
 	}
 }
 
-func (g *gateway) skipStatusImage(id string, group types.JID, message *waE2E.Message, reason string) {
+func selectPendingStatusMedia(pending map[string]*pendingStatusMedia, quoted string, sender types.JID) *pendingStatusMedia {
+	if quoted != "" {
+		return pending[quoted]
+	}
+	var selected *pendingStatusMedia
+	for _, item := range pending {
+		if item.sender != sender {
+			continue
+		}
+		if selected != nil {
+			return nil
+		}
+		selected = item
+	}
+	return selected
+}
+
+func (g *gateway) skipStatusMedia(id string, group types.JID, message *waE2E.Message, reason string) {
+	mediaType := statusMediaTypeOf(message)
+	if mediaType == "" {
+		return
+	}
 	encoded, err := proto.Marshal(message)
 	if err != nil {
 		log.Printf("encode skipped status failed: %v", err)
@@ -108,11 +160,11 @@ func (g *gateway) skipStatusImage(id string, group types.JID, message *waE2E.Mes
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := g.state.saveSkippedStatus(ctx, skippedStatusImage{messageID: id, groupJID: group.String(), imageMessage: encoded, reason: reason}, time.Now()); err != nil {
+	if err := g.state.saveSkippedStatus(ctx, skippedStatusMedia{messageID: id, groupJID: group.String(), message: encoded, mediaType: mediaType, reason: reason}, time.Now()); err != nil {
 		log.Printf("save skipped status failed: %v", err)
 		return
 	}
-	log.Printf("auto-status skipped: message=%s reason=%s", id, reason)
+	log.Printf("auto-status skipped: type=%s message=%s reason=%s", mediaType, id, reason)
 }
 
 func (g *gateway) postPrevious(w http.ResponseWriter, r *http.Request) {
@@ -134,18 +186,57 @@ func (g *gateway) postPrevious(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !found {
-		http.Error(w, "no skipped image available", http.StatusNotFound)
+		http.Error(w, "no skipped media available", http.StatusNotFound)
 		return
 	}
 	var message waE2E.Message
-	if err := proto.Unmarshal(item.imageMessage, &message); err != nil || message.GetImageMessage() == nil {
-		http.Error(w, "stored image unavailable", http.StatusInternalServerError)
+	if err := proto.Unmarshal(item.message, &message); err != nil || statusMediaTypeOf(&message) != item.mediaType {
+		http.Error(w, "stored media unavailable", http.StatusInternalServerError)
 		return
 	}
-	if err := g.publishStatusImage(item.messageID, g.statusGroupJID, &message); err != nil {
+	if err := g.publishStatusMedia(item.messageID, g.statusGroupJID, &message); err != nil {
 		http.Error(w, "status send failed", http.StatusBadGateway)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": item.messageID, "reason": item.reason})
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": item.messageID, "media_type": item.mediaType, "reason": item.reason})
+}
+
+func (g *gateway) testVideoGroup(w http.ResponseWriter, r *http.Request) {
+	g.statusManualMu.Lock()
+	defer g.statusManualMu.Unlock()
+	if g.autoStatus {
+		http.Error(w, "disable auto-status before running the video test", http.StatusConflict)
+		return
+	}
+	if g.statusGroupJID.IsEmpty() {
+		http.Error(w, "status group not configured", http.StatusConflict)
+		return
+	}
+	if !g.online.Load() {
+		http.Error(w, "WhatsApp disconnected", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), autoStatusTimeout)
+	defer cancel()
+	item, found, err := g.state.earliestObservedStatusVideo(ctx, g.statusGroupJID.String(), time.Now())
+	if err != nil {
+		http.Error(w, "status state unavailable", http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		http.Error(w, "no unposted video observed today; resend or forward it after this gateway version is running", http.StatusNotFound)
+		return
+	}
+	var message waE2E.Message
+	if err := proto.Unmarshal(item.message, &message); err != nil || statusMediaTypeOf(&message) != statusMediaVideo {
+		http.Error(w, "stored video unavailable", http.StatusInternalServerError)
+		return
+	}
+	if err := g.publishStatusMedia(item.messageID, g.statusGroupJID, &message); err != nil {
+		http.Error(w, "video status send failed", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": item.messageID, "media_type": statusMediaVideo})
 }

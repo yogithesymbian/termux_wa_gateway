@@ -2,7 +2,7 @@
 
 YogiWaGateway is a small personal WhatsApp gateway that runs in non-root Android Termux. The user wants to install it from one ZIP, operate it through the short `yogiwa` command, keep it running in the background, and call a localhost API for experiments. `wagw` remains a legacy command alias.
 
-The gateway is for one personally linked WhatsApp account. Its present functions are phone-number pairing, text sending, a once-per-day personal DM auto-reply, experimental quick replies, group lookup, and optional automatic WhatsApp Status posting from images in exactly one configured group.
+The gateway is for one personally linked WhatsApp account. Its present functions are phone-number pairing, text sending, a once-per-day personal DM auto-reply, experimental quick replies, group lookup, and optional automatic WhatsApp Status posting from images and ordinary videos in exactly one configured group.
 
 Priorities:
 

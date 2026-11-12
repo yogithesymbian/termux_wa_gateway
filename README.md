@@ -227,14 +227,32 @@ Perintah ini mengosongkan penanda balasan awal, follow-up tombol, ID tombol lama
 
 Isi `WAGW_STATUS_GROUP_JID` dengan JID grup dari `yogiwa groups` sebelum mengaktifkan `WAGW_AUTO_STATUS=true`.
 
-Setelah `WAGW_AUTO_STATUS` diubah menjadi `true`, gambar baru dari grup yang JID-nya dikunci akan menunggu **3 detik** sebelum diteruskan ke WhatsApp Status. Atur `WAGW_STATUS_POLICY_DELAY_SECONDS="3"` di `~/.wagw/config.env` (1–300 detik), lalu `yogiwa restart`, untuk mengganti jeda. Installer mempertahankan config lama; jika sebelumnya ada nilai `15`, ubah baris itu menjadi `3` agar jeda baru berlaku. Caption atau pesan teks yang menyusul dapat membatalkan post bila jelas melarang posting/berbagi atau membatasi sebaran hanya ke internal/unit. Teks susulan harus membalas gambar itu, atau berasal dari pengirim yang sama ketika hanya satu gambarnya sedang menunggu. Jika tidak ada larangan yang jelas, gambar tetap dipost. Teks setelah jeda tidak dapat menarik kembali Status yang sudah terbit. Pesan history, gambar dari grup lain, dan message ID yang pernah diproses tetap diabaikan. Deduplikasi tersimpan di SQLite setelah restart.
+Setelah `WAGW_AUTO_STATUS` diubah menjadi `true`, gambar atau video biasa baru dari grup yang JID-nya dikunci akan menunggu **3 detik** sebelum diteruskan ke WhatsApp Status. Atur `WAGW_STATUS_POLICY_DELAY_SECONDS="3"` di `~/.wagw/config.env` (1–300 detik), lalu `yogiwa restart`, untuk mengganti jeda. Installer mempertahankan config lama; jika sebelumnya ada nilai `15`, ubah baris itu menjadi `3` agar jeda baru berlaku. Caption atau pesan teks yang menyusul dapat membatalkan post bila jelas melarang posting/berbagi atau membatasi sebaran hanya ke internal/unit. Teks susulan harus membalas media itu, atau berasal dari pengirim yang sama ketika hanya satu medianya sedang menunggu. Jika satu gambar dan satu video dari pengirim yang sama sedang menunggu, instruksi tanpa reply dianggap ambigu dan keduanya tetap dipost. Teks setelah jeda tidak dapat menarik kembali Status yang sudah terbit. Pesan history, media dari grup lain, GIF/video view-once, dan message ID yang pernah diproses tetap diabaikan. Deduplikasi tersimpan di SQLite setelah restart.
 
-Referensi media gambar yang dilewati oleh policy disimpan secara lokal agar bisa dipost manual. `yogiwa post_previous` (atau alias `yogiaw post_previous` setelah instalasi versi ini) memilih **gambar terbaru yang dilewati**, lalu mengirimnya ke Status. Jalankan lagi untuk gambar terlewat sebelumnya. Perintah ini membutuhkan WhatsApp terhubung dan auto-status aktif. Jika send gagal, gambar tetap tersedia untuk dicoba ulang, walau unduhan media lama dapat gagal bila sudah tidak tersedia di WhatsApp. Gambar yang masih dalam jeda, history, atau dari grup lain tidak dipilih. Referensi media tersimpan di `~/.wagw/state.db`; jaga file ini tetap privat.
+Referensi gambar atau video yang dilewati oleh policy disimpan secara lokal agar bisa dipost manual. `yogiwa post_previous` memilih **media terbaru yang dilewati**, lalu mengirimnya ke Status. Jalankan lagi untuk media terlewat sebelumnya. Perintah ini membutuhkan WhatsApp terhubung dan auto-status aktif. Jika send gagal, media tetap tersedia untuk dicoba ulang, walau unduhan media lama dapat gagal bila sudah tidak tersedia di WhatsApp. Media yang masih dalam jeda, history, atau dari grup lain tidak dipilih. Referensi media tersimpan di `~/.wagw/state.db`; jaga file ini tetap privat.
+
+### Uji video grup sebelum mengaktifkan otomatisasi
+
+Gateway tidak menyimpan atau mengambil seluruh history grup. Video yang masuk sebelum versi ini berjalan tidak dapat diambil hanya dari message ID karena data download dan media key-nya tidak tersedia. Untuk video lama, forward atau kirim ulang video tersebut ke grup setelah upgrade.
+
+Cara uji paling aman tanpa membuat auto-status langsung berjalan:
+
+1. Isi `WAGW_STATUS_GROUP_JID`, tetapi set `WAGW_AUTO_STATUS="false"`, lalu jalankan `yogiwa restart`.
+2. Forward/kirim ulang video uji ke grup tersebut. Gateway menyimpan referensi video live dari grup yang tepat, tanpa mem-post otomatis.
+3. Jalankan:
+
+```bash
+yogiwa test-video-group
+```
+
+Command memilih video paling awal yang diamati hari ini (kalender Makassar) dan belum pernah sukses dipost, kemudian menggunakan publisher video yang sama dengan auto-status. Jika gagal, referensinya tetap tersedia untuk dicoba ulang. Jika berhasil, ID ditandai agar tidak dikirim ulang. Setelah playback Status sudah dicek di perangkat penerima, aktifkan `WAGW_AUTO_STATUS="true"` dan restart bila ingin mode otomatis.
+
+Gateway tidak melakukan transcoding atau pemotongan video. Codec, ukuran, atau durasi yang ditolak WhatsApp akan menghasilkan error. Respons send yang sukses juga belum membuktikan video terlihat dan bisa diputar; cek langsung Status dari perangkat penerima.
 
 Privasi penonton mengikuti pengaturan Status WhatsApp akun. Untuk mematikan fitur tanpa menghapus konfigurasi, ubah `WAGW_AUTO_STATUS` menjadi `false`, lalu jalankan `yogiwa restart`.
 
 ```bash
-yogiwa logs | grep "group image observed"
+yogiwa logs | grep "group status media observed"
 ```
 
 Tidak perlu menunggu gambar baru untuk mencari JID. Daftar grup dan JID bisa diminta langsung:
