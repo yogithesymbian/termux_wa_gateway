@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -17,9 +20,59 @@ import (
 )
 
 const autoReplyTimeout = 15 * time.Second
-const autoStatusTimeout = 90 * time.Second
+const autoStatusTimeout = 5 * time.Minute
 const autoReplySignature = "_Auto-reply dari Custom Android AI Server by YogiAW_"
 const defaultAutoReplyMessage = "Halo 👋 Pesanmu sudah masuk. Aku mungkin belum bisa membalas sekarang, tapi nanti akan aku cek dan balas ya.\n\n" + autoReplySignature
+
+var autoStatusRetryDelays = []time.Duration{30 * time.Second, 60 * time.Second, 120 * time.Second}
+
+const (
+	statusPublishStageDownload = "download"
+	statusPublishStageUpload   = "upload"
+	statusPublishStageSend     = "send"
+	statusPublishStageState    = "state"
+)
+
+type statusPublishError struct {
+	stage string
+	err   error
+}
+
+func (e *statusPublishError) Error() string { return e.err.Error() }
+func (e *statusPublishError) Unwrap() error { return e.err }
+
+func statusPublishRetryable(err error) bool {
+	var publishErr *statusPublishError
+	if !errors.As(err, &publishErr) {
+		return false
+	}
+	return publishErr.stage == statusPublishStageDownload || publishErr.stage == statusPublishStageUpload
+}
+
+func statusPublishErrorSummary(err error) string {
+	if err == nil {
+		return "none"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "context deadline exceeded"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "context canceled"
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return fmt.Sprintf("%s request failed: %s", urlErr.Op, statusPublishErrorSummary(urlErr.Err))
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return "DNS lookup failed"
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return fmt.Sprintf("network error (timeout=%t)", netErr.Timeout())
+	}
+	return fmt.Sprintf("%T", err)
+}
 
 // runAutoReplyWorker processes messages sequentially. A single worker keeps
 // replies ordered and prevents a message burst from spawning unlimited work.
@@ -277,7 +330,55 @@ func buttonFallback(choice, details string) string {
 	}
 }
 
-func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, message *waE2E.Message) error {
+func (g *gateway) claimStatusRetry(messageID string) bool {
+	g.statusRetryMu.Lock()
+	defer g.statusRetryMu.Unlock()
+	if g.statusRetrying == nil {
+		g.statusRetrying = make(map[string]struct{})
+	}
+	if _, exists := g.statusRetrying[messageID]; exists {
+		return false
+	}
+	g.statusRetrying[messageID] = struct{}{}
+	return true
+}
+
+func (g *gateway) releaseStatusRetry(messageID string) {
+	g.statusRetryMu.Lock()
+	delete(g.statusRetrying, messageID)
+	g.statusRetryMu.Unlock()
+}
+
+func runStatusPublishAttempts(publish func(string) error, normalCaption, retryCaption string, delays []time.Duration, wait func(time.Duration)) (int, error) {
+	attempts := 1
+	err := publish(normalCaption)
+	for _, delay := range delays {
+		if err == nil || !statusPublishRetryable(err) {
+			return attempts, err
+		}
+		wait(delay)
+		attempts++
+		err = publish(retryCaption)
+	}
+	return attempts, err
+}
+
+func (g *gateway) publishStatusMediaAutomatically(messageID string, groupJID types.JID, message *waE2E.Message) {
+	if !g.claimStatusRetry(messageID) {
+		return
+	}
+	defer g.releaseStatusRetry(messageID)
+	attempts, err := runStatusPublishAttempts(func(caption string) error {
+		return g.publishStatusMedia(messageID, groupJID, message, caption)
+	}, g.statusCaption, g.statusRetryCaption, autoStatusRetryDelays, time.Sleep)
+	if err != nil {
+		log.Printf("auto-status stopped after %d attempt(s): type=%s message=%s retryable=%t error=%s", attempts, statusMediaTypeOf(message), messageID, statusPublishRetryable(err), statusPublishErrorSummary(err))
+	} else if attempts > 1 {
+		log.Printf("auto-status retry succeeded: type=%s message=%s attempt=%d", statusMediaTypeOf(message), messageID, attempts)
+	}
+}
+
+func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, message *waE2E.Message, caption string) error {
 	g.statusPublishMu.Lock()
 	defer g.statusPublishMu.Unlock()
 	mediaType := statusMediaTypeOf(message)
@@ -285,12 +386,16 @@ func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, messa
 		return errors.New("supported status media missing")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), autoStatusTimeout)
+	timeout := g.statusMediaTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	posted, err := g.state.statusPosted(ctx, messageID)
 	if err != nil {
-		log.Printf("read auto-status state for %s failed: %v", messageID, err)
-		return err
+		log.Printf("read auto-status state for %s failed: %s", messageID, statusPublishErrorSummary(err))
+		return &statusPublishError{stage: statusPublishStageState, err: err}
 	}
 	if posted {
 		log.Printf("auto-status skipped duplicate message=%s", messageID)
@@ -299,8 +404,8 @@ func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, messa
 
 	data, err := g.client.DownloadAny(ctx, message)
 	if err != nil {
-		log.Printf("auto-status download message=%s failed: %v", messageID, err)
-		return err
+		log.Printf("auto-status download message=%s failed: %s", messageID, statusPublishErrorSummary(err))
+		return &statusPublishError{stage: statusPublishStageDownload, err: err}
 	}
 	uploadType := whatsmeow.MediaImage
 	if mediaType == statusMediaVideo {
@@ -308,8 +413,8 @@ func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, messa
 	}
 	upload, err := g.client.Upload(ctx, data, uploadType)
 	if err != nil {
-		log.Printf("auto-status upload message=%s failed: %v", messageID, err)
-		return err
+		log.Printf("auto-status upload message=%s failed: %s", messageID, statusPublishErrorSummary(err))
+		return &statusPublishError{stage: statusPublishStageUpload, err: err}
 	}
 	statusMessage := &waE2E.Message{}
 	if mediaType == statusMediaImage {
@@ -319,7 +424,7 @@ func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, messa
 			mimetype = "image/jpeg"
 		}
 		statusMessage.ImageMessage = &waE2E.ImageMessage{
-			Caption:       proto.String(g.statusCaption),
+			Caption:       proto.String(caption),
 			Mimetype:      proto.String(mimetype),
 			URL:           proto.String(upload.URL),
 			DirectPath:    proto.String(upload.DirectPath),
@@ -338,7 +443,7 @@ func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, messa
 			mimetype = "video/mp4"
 		}
 		statusMessage.VideoMessage = &waE2E.VideoMessage{
-			Caption:          proto.String(g.statusCaption),
+			Caption:          proto.String(caption),
 			Mimetype:         proto.String(mimetype),
 			URL:              proto.String(upload.URL),
 			DirectPath:       proto.String(upload.DirectPath),
@@ -355,12 +460,12 @@ func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, messa
 	}
 	_, err = g.client.SendMessage(ctx, types.StatusBroadcastJID, statusMessage)
 	if err != nil {
-		log.Printf("auto-status publish message=%s failed: %v", messageID, err)
-		return err
+		log.Printf("auto-status publish message=%s failed: %s", messageID, statusPublishErrorSummary(err))
+		return &statusPublishError{stage: statusPublishStageSend, err: err}
 	}
 	if err = g.state.markStatusPosted(ctx, messageID, groupJID.String(), time.Now()); err != nil {
-		log.Printf("save auto-status state for %s failed: %v", messageID, err)
-		return err
+		log.Printf("save auto-status state for %s failed: %s", messageID, statusPublishErrorSummary(err))
+		return &statusPublishError{stage: statusPublishStageState, err: err}
 	}
 	if err := g.state.deleteSkippedStatus(ctx, messageID); err != nil {
 		log.Printf("delete skipped-status media for %s failed: %v", messageID, err)

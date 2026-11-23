@@ -1,7 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -25,6 +33,80 @@ func TestStatusMediaTypeAndCaption(t *testing.T) {
 	}
 	if got := statusMediaTypeOf(viewOnce); got != "" {
 		t.Fatalf("view-once classification = %q, want unsupported", got)
+	}
+}
+
+func TestRetryVideoGroupRequiresAutoStatusDisabled(t *testing.T) {
+	g := &gateway{autoStatus: true}
+	recorder := httptest.NewRecorder()
+	g.retryVideoGroup(recorder, httptest.NewRequest(http.MethodPost, "/api/retry-video-group", nil))
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusConflict)
+	}
+	if !strings.Contains(recorder.Body.String(), "disable auto-status before running the video retry") {
+		t.Fatalf("body = %q", recorder.Body.String())
+	}
+}
+
+func TestStatusPublishErrorSummaryDoesNotExposeWrappedURL(t *testing.T) {
+	err := fmt.Errorf("download failed: %w", &url.Error{Op: "Post", URL: "https://media.example/video?auth=secret&token=secret", Err: context.DeadlineExceeded})
+	got := statusPublishErrorSummary(err)
+	if got != "context deadline exceeded" {
+		t.Fatalf("summary = %q", got)
+	}
+	if strings.Contains(got, "secret") || strings.Contains(got, "media.example") {
+		t.Fatalf("summary leaked URL: %q", got)
+	}
+}
+
+func TestRunStatusPublishAttemptsUsesRetryCaption(t *testing.T) {
+	var captions []string
+	var waits []time.Duration
+	attempts, err := runStatusPublishAttempts(func(caption string) error {
+		captions = append(captions, caption)
+		if len(captions) < 3 {
+			return &statusPublishError{stage: statusPublishStageDownload, err: errors.New("network")}
+		}
+		return nil
+	}, "normal", "retry", []time.Duration{time.Second, 2 * time.Second, 3 * time.Second}, func(delay time.Duration) {
+		waits = append(waits, delay)
+	})
+	if err != nil || attempts != 3 {
+		t.Fatalf("attempts = %d, err = %v", attempts, err)
+	}
+	wantCaptions := []string{"normal", "retry", "retry"}
+	if len(captions) != len(wantCaptions) || captions[0] != wantCaptions[0] || captions[1] != wantCaptions[1] || captions[2] != wantCaptions[2] {
+		t.Fatalf("captions = %v, want %v", captions, wantCaptions)
+	}
+	if len(waits) != 2 || waits[0] != time.Second || waits[1] != 2*time.Second {
+		t.Fatalf("waits = %v", waits)
+	}
+}
+
+func TestRunStatusPublishAttemptsDoesNotRetrySendError(t *testing.T) {
+	calls := 0
+	attempts, err := runStatusPublishAttempts(func(string) error {
+		calls++
+		return &statusPublishError{stage: statusPublishStageSend, err: errors.New("uncertain")}
+	}, "normal", "retry", autoStatusRetryDelays, func(time.Duration) {
+		t.Fatal("wait called for non-retryable send failure")
+	})
+	if err == nil || attempts != 1 || calls != 1 {
+		t.Fatalf("attempts = %d, calls = %d, err = %v", attempts, calls, err)
+	}
+}
+
+func TestStatusRetryClaimSuppressesDuplicateSequence(t *testing.T) {
+	g := &gateway{}
+	if !g.claimStatusRetry("message") {
+		t.Fatal("first claim rejected")
+	}
+	if g.claimStatusRetry("message") {
+		t.Fatal("duplicate claim accepted")
+	}
+	g.releaseStatusRetry("message")
+	if !g.claimStatusRetry("message") {
+		t.Fatal("claim not released")
 	}
 }
 

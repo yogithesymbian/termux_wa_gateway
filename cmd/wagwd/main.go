@@ -37,25 +37,29 @@ import (
 var nonDigits = regexp.MustCompile(`\D`)
 
 type gateway struct {
-	client            *whatsmeow.Client
-	state             *stateStore
-	ai                *aiClassifier
-	excludedPhones    map[string]struct{}
-	exclusionInvalid  bool
-	token             string
-	ready             chan struct{}
-	incoming          chan *events.Message
-	autoStatus        bool
-	statusGroupJID    types.JID
-	statusCaption     string
-	statusPolicyDelay time.Duration
-	statusMu          sync.Mutex
-	statusPending     map[string]*pendingStatusMedia
-	statusPublishMu   sync.Mutex
-	statusManualMu    sync.Mutex
-	quickReplyTests   sync.Map
-	paired            atomic.Bool
-	online            atomic.Bool
+	client             *whatsmeow.Client
+	state              *stateStore
+	ai                 *aiClassifier
+	excludedPhones     map[string]struct{}
+	exclusionInvalid   bool
+	token              string
+	ready              chan struct{}
+	incoming           chan *events.Message
+	autoStatus         bool
+	statusGroupJID     types.JID
+	statusCaption      string
+	statusRetryCaption string
+	statusPolicyDelay  time.Duration
+	statusMediaTimeout time.Duration
+	statusMu           sync.Mutex
+	statusPending      map[string]*pendingStatusMedia
+	statusRetryMu      sync.Mutex
+	statusRetrying     map[string]struct{}
+	statusPublishMu    sync.Mutex
+	statusManualMu     sync.Mutex
+	quickReplyTests    sync.Map
+	paired             atomic.Bool
+	online             atomic.Bool
 }
 
 type response struct {
@@ -121,19 +125,22 @@ func main() {
 	}
 	waStore.DeviceProps.Os = proto.String(deviceName)
 	g := &gateway{
-		client:            whatsmeow.NewClient(device, nil),
-		state:             state,
-		ai:                ai,
-		excludedPhones:    excludedPhones,
-		exclusionInvalid:  exclusionErr != nil,
-		token:             token,
-		ready:             make(chan struct{}),
-		incoming:          make(chan *events.Message, 64),
-		autoStatus:        autoStatus,
-		statusGroupJID:    statusGroupJID,
-		statusCaption:     getenv("WAGW_STATUS_CAPTION", "automation post story by YogiWaGateway"),
-		statusPolicyDelay: time.Duration(statusDelaySeconds) * time.Second,
-		statusPending:     make(map[string]*pendingStatusMedia),
+		client:             whatsmeow.NewClient(device, nil),
+		state:              state,
+		ai:                 ai,
+		excludedPhones:     excludedPhones,
+		exclusionInvalid:   exclusionErr != nil,
+		token:              token,
+		ready:              make(chan struct{}),
+		incoming:           make(chan *events.Message, 64),
+		autoStatus:         autoStatus,
+		statusGroupJID:     statusGroupJID,
+		statusCaption:      getenv("WAGW_STATUS_CAPTION", "Dibagikan otomatis melalui YogiWaGateway."),
+		statusRetryCaption: getenv("WAGW_STATUS_RETRY_CAPTION", "Berhasil diposting setelah percobaan ulang karena kendala jaringan — YogiWaGateway."),
+		statusPolicyDelay:  time.Duration(statusDelaySeconds) * time.Second,
+		statusMediaTimeout: 5 * time.Minute,
+		statusPending:      make(map[string]*pendingStatusMedia),
+		statusRetrying:     make(map[string]struct{}),
 	}
 	if autoStatus {
 		log.Printf("auto-status enabled for group %s", statusGroupJID)
@@ -173,6 +180,7 @@ func main() {
 	mux.HandleFunc("POST /api/reset-replies", g.auth(g.resetReplies))
 	mux.HandleFunc("POST /api/post-previous", g.auth(g.postPrevious))
 	mux.HandleFunc("POST /api/test-video-group", g.auth(g.testVideoGroup))
+	mux.HandleFunc("POST /api/retry-video-group", g.auth(g.retryVideoGroup))
 	mux.HandleFunc("GET /api/groups", g.auth(g.groups))
 	mux.HandleFunc("POST /api/group-info", g.auth(g.groupInfo))
 	mux.HandleFunc("POST /api/group-link", g.auth(g.groupFromLink))

@@ -10,6 +10,8 @@ Later behavior is specified in `.kiro/specs/ai-conversational-replies/` and `.ki
 
 `.kiro/specs/auto-status-video/` later generalizes the image Status queue and publisher to ordinary videos and adds a cache-backed `test-video-group` flow. The baseline R6 description below remains the earlier image-only snapshot.
 
+`.kiro/specs/auto-status-network-retry/` later adds a five-minute per-attempt media timeout and an in-memory automatic retry sequence for safe pre-send download/upload failures. Retry attempts use `WAGW_STATUS_RETRY_CAPTION`; ambiguous send and post-send state failures remain single-attempt. A guarded `retry-video-group` command recovers a current-day cached video with the retry caption while auto-status is disabled.
+
 ## Runtime topology
 
 ```mermaid

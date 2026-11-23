@@ -192,10 +192,13 @@ export WAGW_AI_DAILY_LIMIT="20"
 export WAGW_AUTOREPLY_EXCLUDE_PHONES=""
 export WAGW_AUTO_STATUS="false"
 export WAGW_STATUS_GROUP_JID=""
-export WAGW_STATUS_CAPTION="automation post story by YogiWaGateway"
+export WAGW_STATUS_CAPTION="Dibagikan otomatis melalui YogiWaGateway."
+export WAGW_STATUS_RETRY_CAPTION="Berhasil diposting setelah percobaan ulang karena kendala jaringan — YogiWaGateway."
 ```
 
 `WAGW_DEVICE_NAME` diterapkan saat pairing baru. Device yang sudah tertaut bisa langsung di-rename dengan mengetuk namanya di menu Linked devices, atau logout dan pair ulang agar nama konfigurasi digunakan.
+
+Installer mempertahankan `config.env` lama. Setelah upgrade, tambahkan atau ganti dua baris caption di `~/.wagw/config.env` bila ingin memakai kalimat baru di atas, lalu jalankan `yogiwa restart`.
 
 ### Kecualikan nomor keluarga dari auto-reply
 
@@ -229,6 +232,10 @@ Isi `WAGW_STATUS_GROUP_JID` dengan JID grup dari `yogiwa groups` sebelum mengakt
 
 Setelah `WAGW_AUTO_STATUS` diubah menjadi `true`, gambar atau video biasa baru dari grup yang JID-nya dikunci akan menunggu **3 detik** sebelum diteruskan ke WhatsApp Status. Atur `WAGW_STATUS_POLICY_DELAY_SECONDS="3"` di `~/.wagw/config.env` (1–300 detik), lalu `yogiwa restart`, untuk mengganti jeda. Installer mempertahankan config lama; jika sebelumnya ada nilai `15`, ubah baris itu menjadi `3` agar jeda baru berlaku. Caption atau pesan teks yang menyusul dapat membatalkan post bila jelas melarang posting/berbagi atau membatasi sebaran hanya ke internal/unit. Teks susulan harus membalas media itu, atau berasal dari pengirim yang sama ketika hanya satu medianya sedang menunggu. Jika satu gambar dan satu video dari pengirim yang sama sedang menunggu, instruksi tanpa reply dianggap ambigu dan keduanya tetap dipost. Teks setelah jeda tidak dapat menarik kembali Status yang sudah terbit. Pesan history, media dari grup lain, GIF/video view-once, dan message ID yang pernah diproses tetap diabaikan. Deduplikasi tersimpan di SQLite setelah restart.
 
+Setiap percobaan media diberi waktu sampai **5 menit**, sehingga video besar tidak langsung gagal hanya karena melewati batas lama 90 detik. Jika download atau upload gagal sebelum send—misalnya jaringan seluler putus lalu berpindah ke Wi-Fi—gateway mencoba lagi setelah 30, 60, dan 120 detik. Percobaan awal memakai `WAGW_STATUS_CAPTION`; percobaan ulang memakai `WAGW_STATUS_RETRY_CAPTION`. Error pada tahap send tidak diulang otomatis karena WhatsApp mungkin sudah menerima Status walaupun respons ke gateway terputus, sehingga retry berisiko membuat duplikat. Retry yang belum selesai tidak dipulihkan otomatis setelah service restart.
+
+Log kegagalan media hanya menampilkan ringkasan aman seperti timeout, DNS, atau network error. URL CDN WhatsApp yang membawa parameter autentikasi tidak dicetak. Jangan membagikan screenshot log versi lama yang masih memuat URL tersebut; token media pada URL sebaiknya diperlakukan sebagai data privat sementara.
+
 Referensi gambar atau video yang dilewati oleh policy disimpan secara lokal agar bisa dipost manual. `yogiwa post_previous` memilih **media terbaru yang dilewati**, lalu mengirimnya ke Status. Jalankan lagi untuk media terlewat sebelumnya. Perintah ini membutuhkan WhatsApp terhubung dan auto-status aktif. Jika send gagal, media tetap tersedia untuk dicoba ulang, walau unduhan media lama dapat gagal bila sudah tidak tersedia di WhatsApp. Media yang masih dalam jeda, history, atau dari grup lain tidak dipilih. Referensi media tersimpan di `~/.wagw/state.db`; jaga file ini tetap privat.
 
 ### Uji video grup sebelum mengaktifkan otomatisasi
@@ -246,6 +253,16 @@ yogiwa test-video-group
 ```
 
 Command memilih video paling awal yang diamati hari ini (kalender Makassar) dan belum pernah sukses dipost, kemudian menggunakan publisher video yang sama dengan auto-status. Jika gagal, referensinya tetap tersedia untuk dicoba ulang. Jika berhasil, ID ditandai agar tidak dikirim ulang. Setelah playback Status sudah dicek di perangkat penerima, aktifkan `WAGW_AUTO_STATUS="true"` dan restart bila ingin mode otomatis.
+
+Jika command ini dijalankan saat auto-status masih aktif, API sengaja menjawab HTTP 409 dengan instruksi untuk mematikannya terlebih dahulu. Versi CLI terbaru menampilkan instruksi tersebut apa adanya tanpa noise `curl: (22)` atau error parse `jq`. Ini bukan cara memaksa retry pada worker otomatis; biarkan retry otomatis selesai atau matikan auto-status dan restart sebelum memakai mode tes.
+
+Untuk memulihkan video yang sudah gagal **sebelum versi retry otomatis terpasang**, gunakan referensi cache hari ini dengan caption retry:
+
+1. Ubah `WAGW_AUTO_STATUS="false"` di `~/.wagw/config.env`, lalu `yogiwa restart`.
+2. Jalankan `yogiwa retry-video-group`.
+3. Jika sukses dan playback sudah dicek, aktifkan kembali `WAGW_AUTO_STATUS="true"`, lalu `yogiwa restart`.
+
+Command retry memilih video cached paling awal pada hari Makassar ini yang belum ditandai sukses dan mengirimnya sekali dengan `WAGW_STATUS_RETRY_CAPTION`. Jika cache sudah berganti hari, referensinya tidak tersedia, atau URL media kedaluwarsa, forward/kirim ulang videonya ke grup setelah versi baru berjalan. Command ini juga ditolak saat auto-status aktif agar tidak balapan dengan worker atau melewati policy secara diam-diam.
 
 Gateway tidak melakukan transcoding atau pemotongan video. Codec, ukuran, atau durasi yang ditolak WhatsApp akan menghasilkan error. Respons send yang sukses juga belum membuktikan video terlihat dan bisa diputar; cek langsung Status dari perangkat penerima.
 

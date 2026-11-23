@@ -103,7 +103,7 @@ func (g *gateway) queueGroupStatusMedia(event *events.Message) {
 		}
 		g.statusMu.Unlock()
 		if exists && current == item {
-			_ = g.publishStatusMedia(id, item.group, item.message)
+			g.publishStatusMediaAutomatically(id, item.group, item.message)
 		}
 	})
 	g.statusMu.Unlock()
@@ -194,7 +194,7 @@ func (g *gateway) postPrevious(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stored media unavailable", http.StatusInternalServerError)
 		return
 	}
-	if err := g.publishStatusMedia(item.messageID, g.statusGroupJID, &message); err != nil {
+	if err := g.publishStatusMedia(item.messageID, g.statusGroupJID, &message, g.statusCaption); err != nil {
 		http.Error(w, "status send failed", http.StatusBadGateway)
 		return
 	}
@@ -203,10 +203,18 @@ func (g *gateway) postPrevious(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *gateway) testVideoGroup(w http.ResponseWriter, r *http.Request) {
+	g.postObservedGroupVideo(w, r, g.statusCaption, "video test")
+}
+
+func (g *gateway) retryVideoGroup(w http.ResponseWriter, r *http.Request) {
+	g.postObservedGroupVideo(w, r, g.statusRetryCaption, "video retry")
+}
+
+func (g *gateway) postObservedGroupVideo(w http.ResponseWriter, r *http.Request, caption, action string) {
 	g.statusManualMu.Lock()
 	defer g.statusManualMu.Unlock()
 	if g.autoStatus {
-		http.Error(w, "disable auto-status before running the video test", http.StatusConflict)
+		http.Error(w, "disable auto-status before running the "+action, http.StatusConflict)
 		return
 	}
 	if g.statusGroupJID.IsEmpty() {
@@ -233,7 +241,7 @@ func (g *gateway) testVideoGroup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stored video unavailable", http.StatusInternalServerError)
 		return
 	}
-	if err := g.publishStatusMedia(item.messageID, g.statusGroupJID, &message); err != nil {
+	if err := g.publishStatusMedia(item.messageID, g.statusGroupJID, &message, caption); err != nil {
 		http.Error(w, "video status send failed", http.StatusBadGateway)
 		return
 	}

@@ -16,6 +16,8 @@ The later `.kiro/specs/auto-status-policy/` feature adds a configurable image wa
 
 `.kiro/specs/auto-status-video/` later extends exact-group Status automation, policy skips, and manual override to ordinary videos, and adds a local test command for newly observed group videos.
 
+`.kiro/specs/auto-status-network-retry/` later gives each media attempt five minutes and retries pre-send download/upload failures after 30, 60, and 120 seconds with a dedicated retry caption. Send and post-send state failures are not automatically retried because their remote outcome may be ambiguous. It also adds guarded recovery of a current-day cached video with that retry caption while auto-status is disabled.
+
 ## R1. Installation and runtime
 
 - R1.1 WHEN the user installs from the ZIP on Android ARM64, THE installer SHALL use the packaged `wagwd-android-arm64` binary and install the `yogiwa` command plus `wagw` alias.

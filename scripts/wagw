@@ -22,6 +22,23 @@ api() {
   return "$curl_status"
 }
 
+api_json() {
+  local output curl_status=0 curl_error_file
+  curl_error_file="$(mktemp)"
+  output="$(api "$@" 2>"$curl_error_file")" || curl_status=$?
+  if (( curl_status != 0 )); then
+    if [[ -n "$output" ]]; then
+      printf '%s\n' "$output" >&2
+    else
+      cat "$curl_error_file" >&2
+    fi
+    rm -f -- "$curl_error_file"
+    return "$curl_status"
+  fi
+  rm -f -- "$curl_error_file"
+  jq . <<<"$output"
+}
+
 wait_for_health() {
   local attempt
   for attempt in {1..30}; do
@@ -68,11 +85,11 @@ case "$cmd" in
     ;;
   test-list)
     [[ $# -eq 2 ]] || { echo 'Pakai: yogiwa test-list 628123456789' >&2; exit 2; }
-    api POST /api/test-list "$(jq -nc --arg phone "$2" '{phone:$phone}')" | jq .
+    api_json POST /api/test-list "$(jq -nc --arg phone "$2" '{phone:$phone}')"
     ;;
   test-quick-reply)
     [[ $# -eq 2 ]] || { echo 'Pakai: yogiwa test-quick-reply 628123456789' >&2; exit 2; }
-    api POST /api/test-quick-reply "$(jq -nc --arg phone "$2" '{phone:$phone}')" | jq .
+    api_json POST /api/test-quick-reply "$(jq -nc --arg phone "$2" '{phone:$phone}')"
     ;;
   test-ai)
     [[ $# -ge 2 && $# -le 3 ]] || { echo 'Pakai: yogiwa test-ai "Pesan contoh" [urgent|message]' >&2; exit 2; }
@@ -80,19 +97,23 @@ case "$cmd" in
     if [[ $# -eq 3 ]]; then
       case "$3" in urgent) choice="priority_urgent" ;; message) choice="leave_message" ;; *) echo 'Pilihan: urgent atau message' >&2; exit 2 ;; esac
     fi
-    api POST /api/test-ai "$(jq -nc --arg message "$2" --arg choice "$choice" '{message:$message,choice:$choice}')" | jq .
+    api_json POST /api/test-ai "$(jq -nc --arg message "$2" --arg choice "$choice" '{message:$message,choice:$choice}')"
     ;;
   reset-replies)
     [[ $# -eq 2 && "$2" == "all" ]] || { echo 'Pakai: yogiwa reset-replies all' >&2; exit 2; }
-    api POST /api/reset-replies '{"scope":"all"}' | jq .
+    api_json POST /api/reset-replies '{"scope":"all"}'
     ;;
   post_previous|post-previous)
     [[ $# -eq 1 ]] || { echo 'Pakai: yogiwa post_previous' >&2; exit 2; }
-    api POST /api/post-previous '{}' | jq .
+    api_json POST /api/post-previous '{}'
     ;;
   test-video-group)
     [[ $# -eq 1 ]] || { echo 'Pakai: yogiwa test-video-group' >&2; exit 2; }
-    api POST /api/test-video-group '{}' | jq .
+    api_json POST /api/test-video-group '{}'
+    ;;
+  retry-video-group)
+    [[ $# -eq 1 ]] || { echo 'Pakai: yogiwa retry-video-group' >&2; exit 2; }
+    api_json POST /api/retry-video-group '{}'
     ;;
   groups)
     groups_json="$(api GET /api/groups)" || {
@@ -103,11 +124,11 @@ case "$cmd" in
     ;;
   group-link)
     [[ $# -eq 2 ]] || { echo 'Pakai: yogiwa group-link "https://chat.whatsapp.com/..."' >&2; exit 2; }
-    api POST /api/group-link "$(jq -nc --arg link "$2" '{link:$link}')" | jq .
+    api_json POST /api/group-link "$(jq -nc --arg link "$2" '{link:$link}')"
     ;;
   group-info)
     [[ $# -eq 2 ]] || { echo 'Pakai: yogiwa group-info "628...@g.us"' >&2; exit 2; }
-    api POST /api/group-info "$(jq -nc --arg jid "$2" '{jid:$jid}')" | jq .
+    api_json POST /api/group-info "$(jq -nc --arg jid "$2" '{jid:$jid}')"
     ;;
   logout) api POST /api/logout '{}' ;;
   ai-key)
@@ -127,7 +148,7 @@ case "$cmd" in
   token) token; printf '\n' ;;
   logs) tail -n "${2:-100}" "$WAGW_HOME/log/current" 2>/dev/null || echo "Log belum tersedia." ;;
   help|-h|--help)
-    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|test-quick-reply|test-ai|test-video-group|reset-replies|post_previous|groups|group-info|group-link|logout|token|logs|ai-key"
+    echo "yogiwa start|stop|restart|status|health|pair|send|test-list|test-quick-reply|test-ai|test-video-group|retry-video-group|reset-replies|post_previous|groups|group-info|group-link|logout|token|logs|ai-key"
     ;;
   *) echo "Command tidak dikenal: $cmd" >&2; exit 2 ;;
 esac
