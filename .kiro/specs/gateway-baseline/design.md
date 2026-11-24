@@ -12,6 +12,8 @@ Later behavior is specified in `.kiro/specs/ai-conversational-replies/` and `.ki
 
 `.kiro/specs/auto-status-network-retry/` later adds a five-minute per-attempt media timeout and an in-memory automatic retry sequence for safe pre-send download/upload failures. Retry attempts use `WAGW_STATUS_RETRY_CAPTION`; ambiguous send and post-send state failures remain single-attempt. A guarded `retry-video-group` command recovers a current-day cached video with the retry caption while auto-status is disabled.
 
+`.kiro/specs/auto-status-source-caption/` later composes the selected configured attempt caption with the source media caption at the common publisher, separated by one newline. The earlier policy queue continues to evaluate the source caption before publication.
+
 ## Runtime topology
 
 ```mermaid

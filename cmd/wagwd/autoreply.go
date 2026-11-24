@@ -385,6 +385,7 @@ func (g *gateway) publishStatusMedia(messageID string, groupJID types.JID, messa
 	if mediaType == "" {
 		return errors.New("supported status media missing")
 	}
+	caption = composeStatusCaption(caption, message)
 
 	timeout := g.statusMediaTimeout
 	if timeout <= 0 {

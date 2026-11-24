@@ -36,6 +36,53 @@ func TestStatusMediaTypeAndCaption(t *testing.T) {
 	}
 }
 
+func TestComposeStatusCaption(t *testing.T) {
+	tests := []struct {
+		name       string
+		configured string
+		message    *waE2E.Message
+		want       string
+	}{
+		{
+			name:       "image joins with one newline",
+			configured: "Dibagikan otomatis",
+			message:    &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("Promo sampai Jumat")}},
+			want:       "Dibagikan otomatis\nPromo sampai Jumat",
+		},
+		{
+			name:       "video preserves internal line breaks",
+			configured: "  Caption retry  ",
+			message:    &waE2E.Message{VideoMessage: &waE2E.VideoMessage{Caption: proto.String("  Baris pertama\n\nBaris kedua  ")}},
+			want:       "Caption retry\nBaris pertama\n\nBaris kedua",
+		},
+		{
+			name:       "blank source uses configured only",
+			configured: "  Dibagikan otomatis  ",
+			message:    &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("  ")}},
+			want:       "Dibagikan otomatis",
+		},
+		{
+			name:       "blank configured uses source only",
+			configured: "  ",
+			message:    &waE2E.Message{VideoMessage: &waE2E.VideoMessage{Caption: proto.String(" Promo ")}},
+			want:       "Promo",
+		},
+		{
+			name:       "both blank",
+			configured: "",
+			message:    &waE2E.Message{ImageMessage: &waE2E.ImageMessage{}},
+			want:       "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := composeStatusCaption(tt.configured, tt.message); got != tt.want {
+				t.Fatalf("composeStatusCaption() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRetryVideoGroupRequiresAutoStatusDisabled(t *testing.T) {
 	g := &gateway{autoStatus: true}
 	recorder := httptest.NewRecorder()

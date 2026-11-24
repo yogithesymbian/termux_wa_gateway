@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -47,6 +48,19 @@ func statusMediaCaption(message *waE2E.Message) string {
 		return message.GetVideoMessage().GetCaption()
 	default:
 		return ""
+	}
+}
+
+func composeStatusCaption(configured string, message *waE2E.Message) string {
+	configured = strings.TrimSpace(configured)
+	source := strings.TrimSpace(statusMediaCaption(message))
+	switch {
+	case configured == "":
+		return source
+	case source == "":
+		return configured
+	default:
+		return configured + "\n" + source
 	}
 }
 
