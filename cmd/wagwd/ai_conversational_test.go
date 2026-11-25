@@ -44,6 +44,15 @@ func TestAIPreviewDoesNotRequireWhatsAppOrMarkDailyReply(t *testing.T) {
 
 func TestGeneratedReplyAndFallbackGuard(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Store bool `json:"store"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if !body.Store {
+			t.Fatal("generated reply request must enable OpenAI response storage")
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"completed","model":"gpt-6-luna","service_tier":"default","output":[{"content":[{"type":"output_text","text":"Pesanmu sudah masuk, nanti aku baca ya."}]}],"usage":{"input_tokens":42,"output_tokens":12,"total_tokens":54}}`))
 	}))

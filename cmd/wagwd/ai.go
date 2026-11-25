@@ -118,7 +118,7 @@ func (a *aiClassifier) classify(ctx context.Context, message string) (aiClassifi
 	}
 	requestBody := map[string]any{
 		"model":             a.model,
-		"store":             false,
+		"store":             true,
 		"service_tier":      "default",
 		"reasoning":         map[string]any{"effort": "none"},
 		"max_output_tokens": 80,
@@ -266,7 +266,7 @@ func (a *aiClassifier) generateReplyAttempt(ctx context.Context, message, choice
 		instruction += " The sender selected Tinggalkan Pesan. Invite details only if missing."
 	}
 	requestBody := map[string]any{
-		"model": a.model, "store": false, "service_tier": "default",
+		"model": a.model, "store": true, "service_tier": "default",
 		"reasoning": map[string]any{"effort": "none"}, "max_output_tokens": 120,
 		"input": []map[string]string{{"role": "developer", "content": instruction}, {"role": "user", "content": "Sender message: " + message}},
 	}

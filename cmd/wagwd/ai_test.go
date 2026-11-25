@@ -31,7 +31,7 @@ func TestAIClassifierRequestAndFallbackErrors(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if body.Model != "gpt-6-luna" || body.Store || body.ServiceTier != "default" || body.MaxOutputTokens > 80 || len(body.Input) != 2 || body.Input[1].Content != "Dokter bisa hari ini?" {
+		if body.Model != "gpt-6-luna" || !body.Store || body.ServiceTier != "default" || body.MaxOutputTokens > 80 || len(body.Input) != 2 || body.Input[1].Content != "Dokter bisa hari ini?" {
 			t.Errorf("unexpected AI request: %+v", body)
 		}
 		w.Header().Set("Content-Type", "application/json")
