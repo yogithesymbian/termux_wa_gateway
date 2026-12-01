@@ -1,5 +1,8 @@
 # Termux WA Gateway
 
+If you find this project useful, consider giving it a ⭐ on GitHub.
+Want to make it your own or contribute? Feel free to fork it.
+
 Gateway WhatsApp ringan untuk Termux tanpa root, Chromium, Docker, atau proot. Gateway memakai protokol multi-device melalui `whatsmeow` dan menyimpan sesi secara lokal di SQLite.
 
 Command utama adalah `yogiwa`. Alias lama `wagw` tetap tersedia untuk kompatibilitas.
@@ -326,3 +329,11 @@ Jika WhatsApp menerima quick reply tetapi HP penerima tidak menampilkannya, fall
 go test ./...
 go build ./cmd/wagwd
 ```
+
+## License
+
+The project code is proposed for licensing under **GPL-3.0-only**, subject to
+maintainer review. See [LICENSE](LICENSE) for the GNU General Public License,
+version 3. Third-party components retain their respective licenses. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the initial dependency
+inventory and outstanding checks for binary distribution.
